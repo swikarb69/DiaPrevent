@@ -110,6 +110,11 @@ python -m src.data.prepare_datasets
 pytest -v
 ```
 
+## Phase 3: Modeling Research Protocol
+
+- **Protocol:** See `reports/phase3_modeling_protocol.md` (no models trained yet; Step 1 protocol definition only).
+- **Planned Model Families:** Logistic Regression, Random Forest, and XGBoost evaluated primarily by PR-AUC with validation-only threshold selection (`tau_F1`, `tau_screen`) and paired statistical testing across the locked primary test split.
+
 ## Attribution & Licensing
 
 - **Repository Attribution:** CDC Diabetes Health Indicators, UCI Machine Learning Repository (Dataset ID `891`, DOI `10.24432/C53919`), derived from CDC BRFSS 2014 survey data (`https://www.cdc.gov/brfss/annual_data/annual_2014.html`).
