@@ -131,27 +131,45 @@ A trivial classifier predicting `0` for every observation achieves **`86.07%` ac
 
 Default `0.50` cutoffs under-predict the `13.93%` minority class for unweighted models and distort operating points under weighted models. Thresholds will be selected **exclusively on `val` predicted probabilities** ($\hat{p}_{\text{val}}$):
 
-1. Sweep candidate thresholds $\tau \in \{0.01, 0.02, \dots, 0.99\}$ (or unique precision-recall thresholds) on $\hat{p}_{\text{val}}$ against $y_{\text{val}}$.
-2. Record two complementary validation-selected operating thresholds per model-experiment pair:
-   - **$\tau^*_{\text{F1}}$ (Primary Balanced Operating Point):** Threshold maximizing validation **F1-score** (breaking ties in favor of higher validation Recall).
-   - **$\tau^*_{\text{screen}}$ (High-Sensitivity Screening Operating Point):** Threshold maximizing validation **Specificity** subject to validation **Recall $\ge 0.75$** (or closest achievable if $<0.75$).
-3. Log $\tau^*_{\text{F1}}$, $\tau^*_{\text{screen}}$, and all corresponding `val` metrics before touching `test`.
+1. Sweep candidate thresholds across the deterministic grid $\tau \in \{0.01, 0.02, \dots, 0.99\}$ on $\hat{p}_{\text{val}}$ against $y_{\text{val}}$.
+2. Record two complementary validation-selected operating thresholds per model-experiment pair with **deterministic tie-breaking**:
+   - **$\tau^*_{\text{F1}}$ (Primary Balanced Operating Point):** Maximizes validation **F1-score**. Equal-objective ties are resolved deterministically in strict order:
+     1. Higher validation `F1` (up to `1e-12` floating-point tolerance, or exact discrete confusion-matrix F1).
+     2. Higher validation `Recall` (prioritizing case detection when F1 ties).
+     3. Largest threshold $\tau$ (strictest cutoff / highest precision if both F1 and Recall tie).
+   - **$\tau^*_{\text{screen}}$ (High-Sensitivity Screening Operating Point):** Maximizes validation **Specificity** over the feasible set $\{\tau : \text{Recall}(\tau) \ge 0.75\}$. Ties are resolved deterministically in strict order:
+     1. Higher validation `Specificity` within the feasible set `Recall >= 0.75`.
+     2. Higher validation `Recall` if Specificity ties.
+     3. Largest threshold $\tau$ if both Specificity and Recall tie.
+     4. *Infeasible fallback:* If no grid threshold satisfies `Recall >= 0.75`, select the threshold maximizing `(Recall, Specificity, tau)` in that order and log `feasible_recall_target = false`.
+3. Log $\tau^*_{\text{F1}}$, $\tau^*_{\text{screen}}$, feasibility flags, and all corresponding `val` metrics before touching `test`.
 4. Freeze the fitted pipeline and thresholds ($\tau^*_{\text{F1}}$, $\tau^*_{\text{screen}}$), then evaluate **once** on `test`. **Test labels are never used to select or adjust thresholds.**
 
 ---
 
-## 8. Hyperparameter Tuning Strategy
+## 8. Hyperparameter Tuning, Model Selection & Test-Set Protection
 
-To balance scientific rigor with reasonable runtime on `253,680` rows for a 2-credit university project:
+To balance scientific rigor with reasonable runtime on `253,680` rows for a 2-credit university project, the evaluation workflow enforces a strict four-stage separation:
 
-- **Validation-Guided Bounded Search (No Test Peeking):**
-  - Fit candidate hyperparameter configurations on `train` (`177,902` rows) and select the winning configuration per `(experiment, model_family)` exclusively by **validation PR-AUC** (`val`, `37,911` rows).
-  - For Primary `C`, `B`, `A` tuning checks, any optional internal cross-validation must remain inside `train` only (via `StratifiedGroupKFold` grouped by 21-feature `group_id`); using the locked `train` -> `val` partition avoids multi-fold multiplication across `10` experiments x `3` models x `sensitivity` tracks while preserving zero profile overlap.
-- **Bounded Grids (`random_state = 42`):**
-  - **Logistic Regression (`~6–8` configs):** `C` in `[0.01, 0.1, 1.0, 10.0]`, `class_weight` in `[None, "balanced"]`, `solver="lbfgs"`, `max_iter=1000` (+ pipeline `add_health_day_indicators` ablation on `B`/`C`).
-  - **Random Forest (`~6–8` configs):** `n_estimators=200`, `max_depth` in `[10, 16, None]`, `min_samples_leaf` in `[5, 20]`, `class_weight` in `[None, "balanced_subsample"]`, `max_features="sqrt"`.
-  - **XGBoost (`~6–8` configs):** `n_estimators=300` (or early stopping monitored on `val` loss/AUCPR), `max_depth` in `[3, 5, 7]`, `learning_rate` in `[0.05, 0.1]`, `subsample=0.8`, `colsample_bytree=0.8`, `scale_pos_weight` in `[1.0, pos_weight_train]`, `eval_metric="aucpr"`.
-- **Test-Set Isolation:** All tuning, imbalance weighting, and threshold selection finish completely before the locked `test` set is evaluated once per winning configuration.
+### Four-Stage Separation of Decisions
+
+1. **Validation-Based Hyperparameter Tuning (`train` -> `val`):** Fit all pre-specified hyperparameter configurations on `train` and select the hyperparameter set per `(experiment, model_family)` exclusively using **`val` PR-AUC**.
+2. **Validation-Based Threshold Selection (`val` only):** Using the tuned model's $\hat{p}_{\text{val}}$, lock $\tau^*_{\text{F1}}$ and $\tau^*_{\text{screen}}$ via Section 7.
+3. **Final Model Selection (`val` only, pre-test):** Any choice of a "winning" model family, imbalance-weighting setting, or primary preprocessing option for downstream reporting is finalized strictly from **`val` metrics** before evaluating `test`.
+4. **Final Test-Set Evaluation (Single-Pass Comparative Reporting):** All pre-specified experiment-model configurations (`D0`, `A0`, `B0`, `A`, `B`, `C`, `B-S1`, `C-S1`, `B-S2`, `C-S2` across the `3` model families, plus approved sensitivity tracks) are evaluated **once** on the locked `test` set solely to report unbiased comparative generalization results.
+
+### Comparative Reporting vs. Test-Based Selection
+
+- **Comparative test reporting** evaluates a *pre-specified, frozen* set of experiments and model families on `test` to answer the research question (`A` vs. `B` vs. `C`) and document sensitivity robustness.
+- **Test-based selection** (choosing hyperparameters, decision thresholds, class weights, feature subsets, or deciding a winner based on `test` scores and then modifying or pruning configurations afterward) is **strictly prohibited**.
+- Once `test` metrics are computed, **no subsequent model modifications, re-tuning, threshold adjustments, or selection decisions may be based on `test` results**.
+
+### Pre-Specified Bounded Grids (`random_state = 42`)
+
+- **Logistic Regression (`8` configs):** `C` in `[0.01, 0.1, 1.0, 10.0]`, `class_weight` in `[None, "balanced"]`, `solver="lbfgs"`, `max_iter=1000` (with optional `add_health_day_indicators` comparison selected strictly on `val` for `B`/`C`).
+- **Random Forest (`8` configs):** `n_estimators=200`, `max_depth` in `[10, 16]`, `min_samples_leaf` in `[5, 20]`, `class_weight` in `[None, "balanced_subsample"]`, `max_features="sqrt"`.
+- **XGBoost (`8` configs):** `n_estimators=300` (or early stopping monitored on `val` AUCPR), `max_depth` in `[3, 5]`, `learning_rate` in `[0.05, 0.1]`, `subsample=0.8`, `colsample_bytree=0.8`, `scale_pos_weight` in `[1.0, pos_weight_train]`, `eval_metric="aucpr"`.
+- *(Optional internal cross-validation inside `train` via `StratifiedGroupKFold` grouped by 21-feature `group_id` may be used for stability diagnostics on `C`, never touching `val` thresholds or `test`.)*
 
 ---
 
@@ -170,10 +188,18 @@ Every executed run must write a structured artifact (JSON/CSV) containing:
 
 ### Paired Statistical Comparisons on Primary Test Set (`n = 37,867`)
 
-Because all primary experiments (`D0`, `A0`, `B0`, `A`, `B`, `C`, `B-S1`, `C-S1`, `B-S2`, `C-S2`) evaluate on the **exact same `37,867` held-out test rows**:
-- Compare `C` vs. `B`, `C` vs. `A`, `B` vs. `A`, and `A` vs. `D0` using **paired bootstrap resampling** (`B = 1,000` bootstrap resamples on `test` with `seed = 42`) to compute **95% confidence intervals** for $\Delta\text{PR-AUC}$ and $\Delta\text{ROC-AUC}$.
-- Compare thresholded binary classifications between paired models using **McNemar's test** on discordant test predictions (`TP/FP/FN/TN` agreement tables).
-- **No significance claims** will be stated in Phase 3 reports without reporting the corresponding paired confidence interval or p-value.
+Because all primary experiments (`D0`, `A0`, `B0`, `A`, `B`, `C`, `B-S1`, `C-S1`, `B-S2`, `C-S2`) evaluate on the **exact same `37,867` held-out test rows** (`32,576` class `0`, `5,291` class `1`):
+
+1. **Stratified Paired Bootstrap Resampling (`B = 1,000`, `seed = 42`):**
+   - Each bootstrap replicate draws **identical sampled test-row indices** across all models/experiments being compared, **stratified by `Diabetes_binary`** (`32,576` class `0` draws with replacement and `5,291` class `1` draws with replacement) so every replicate preserves exact test-set class representation (`13.9726%`).
+   - Compute 95% percentile bootstrap confidence intervals for the **paired difference** ($\Delta\text{PR-AUC} = \text{PR-AUC}_{\text{model}_1} - \text{PR-AUC}_{\text{model}_2}$ and $\Delta\text{ROC-AUC}$).
+2. **McNemar's Test at Independently Validation-Locked Thresholds:**
+   - Compare paired binary classification outcomes ($\hat{y}_1$ vs. $\hat{y}_2$) generated at each model's **independently validation-selected threshold** ($\tau^*_{\text{F1}}$ or $\tau^*_{\text{screen}}$) using McNemar's test on discordant test counts ($n_{01}, n_{10}$; exact binomial test when $n_{01} + n_{10} < 25$, continuity-corrected $\chi^2$ otherwise).
+3. **Pre-Specified Family Size & Multiple-Comparison Control:**
+   - Report the exact number of statistical hypothesis tests $m$ conducted (for the primary research question across `3` model families: `C vs. B`, `C vs. A`, `B vs. A`, `A vs. D0` yields $m = 12$ feature-group comparisons; pairwise model-family comparisons on `C` add $m = 3$, total $m = 15$ pre-specified primary comparisons).
+   - Apply **Holm–Bonferroni step-down p-value adjustment** across each pre-specified test family and note multiple-comparison inflation limits for any additional exploratory tests.
+4. **Strict Confidence-Interval Interpretation Rule:**
+   - **Statistical significance must NOT be inferred from overlapping or non-overlapping individual confidence intervals alone.** Formal inference must be grounded in the **paired difference bootstrap CI** (whether $\Delta$ excludes `0`) and **Holm-adjusted McNemar p-values**, always distinguishing statistical significance from practical/clinical effect size.
 
 ---
 
