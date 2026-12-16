@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
 import time
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -19,6 +20,7 @@ from typing import Any, Literal
 import joblib
 import numpy as np
 import pandas as pd
+import sklearn
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 
@@ -45,6 +47,17 @@ from src.evaluation.thresholds import TIE_EPS, select_validation_thresholds
 
 MODEL_FAMILY = "logistic_regression"
 DEFAULT_ARTIFACTS_DIR = REPO_ROOT / "artifacts" / "phase3" / "logistic_regression"
+
+
+def get_runtime_environment_metadata() -> dict[str, str]:
+    """Return actual runtime versions for Python and core modeling libraries."""
+    return {
+        "python_version": platform.python_version(),
+        "scikit_learn_version": sklearn.__version__,
+        "numpy_version": np.__version__,
+        "pandas_version": pd.__version__,
+        "joblib_version": joblib.__version__,
+    }
 
 PRIMARY_EXPERIMENTS: tuple[str, ...] = (
     "D0",
@@ -139,7 +152,7 @@ def select_best_validation_config(
     3. Lower validation Brier score.
     4. Stronger L2 regularization (smaller C).
     5. Unweighted (class_weight is None) before balanced.
-    6. Lexicographically smallest config_id.
+    6. Lexicographically largest config_id.
     """
     if not config_results:
         raise ValueError("config_results cannot be empty.")
@@ -152,8 +165,7 @@ def select_best_validation_config(
             raise ValueError(f"Validation PR-AUC/ROC-AUC undefined for config {rec['config_id']}.")
         cfg = rec["config"]
         is_unweighted = 1 if cfg["class_weight"] is None else 0
-        # Invert config_id order via negative ordinal only not needed; tuple max prefers larger,
-        # so keep unique configs deterministically ordered by C and class_weight above.
+        # Tuple max selects lexicographically largest config_id if earlier keys tie.
         return (
             round(pr_auc / TIE_EPS),
             round(roc_auc / TIE_EPS),
@@ -304,7 +316,7 @@ def run_single_lr_experiment(
     tau_screen = val_thresholds_bundle["tau_screen"]["threshold"]
     pred_df = test_ids_df.copy()
     pred_df["y_true"] = y_test.to_numpy(dtype=np.int64)
-    pred_df["y_prob"] = np.round(y_prob_test, 8)
+    pred_df["y_prob"] = np.asarray(y_prob_test, dtype=np.float64)
     pred_df["y_pred_tau_f1"] = (y_prob_test >= tau_f1).astype(np.int64)
     pred_df["y_pred_tau_screen"] = (y_prob_test >= tau_screen).astype(np.int64)
     pred_df["y_pred_ref_050"] = (y_prob_test >= 0.50).astype(np.int64)
@@ -487,6 +499,7 @@ def run_all_lr_experiments(
         "model_family": MODEL_FAMILY,
         "random_seed": RANDOM_SEED,
         "raw_csv_sha256": raw_sha,
+        "environment": get_runtime_environment_metadata(),
         "total_experiments": len(all_summaries),
         "counts_by_mode": {
             "primary": len(PRIMARY_EXPERIMENTS),

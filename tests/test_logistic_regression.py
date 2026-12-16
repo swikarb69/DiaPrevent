@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import platform
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
 import pytest
+import sklearn
 
 from src.data.duplicates import build_deduplicated_xy_dataset
 from src.data.feature_groups import (
@@ -39,6 +42,8 @@ from src.models.logistic_regression import (
     OWN_SIG_SENSITIVITY_EXPERIMENTS,
     PRIMARY_EXPERIMENTS,
     build_lr_pipeline,
+    get_runtime_environment_metadata,
+    run_all_lr_experiments,
     run_single_lr_experiment,
     select_best_validation_config,
 )
@@ -231,6 +236,21 @@ def test_deterministic_config_selection_tie_breakers() -> None:
     winner = select_best_validation_config(candidates)
     assert winner["config_id"] == "lr_c0.1_unweighted"
 
+    # Full tie on PR-AUC, ROC-AUC, Brier, C, and class_weight -> lexicographically largest config_id
+    full_tie = [
+        {
+            "config_id": "lr_alpha",
+            "config": {"config_id": "lr_alpha", "C": 0.1, "class_weight": None},
+            "val_ranking": {"pr_auc": 0.40, "roc_auc": 0.80, "brier_score": 0.12},
+        },
+        {
+            "config_id": "lr_zeta",
+            "config": {"config_id": "lr_zeta", "C": 0.1, "class_weight": None},
+            "val_ranking": {"pr_auc": 0.40, "roc_auc": 0.80, "brier_score": 0.12},
+        },
+    ]
+    assert select_best_validation_config(full_tie)["config_id"] == "lr_zeta"
+
 
 def test_pipeline_fits_only_on_train_and_transforms_val_test_without_refit(tmp_path: Path) -> None:
     proc_dir = _make_synthetic_processed_dir(tmp_path)
@@ -298,6 +318,50 @@ def test_run_single_lr_experiment_modes_alignment_and_determinism(tmp_path: Path
     assert np.array_equal(pred_d[DEDUP_ROW_ID_COL].to_numpy(), dedup_test[DEDUP_ROW_ID_COL].to_numpy())
     assert np.array_equal(pred_d[SOURCE_ROW_ID_COL].to_numpy(), dedup_test[SOURCE_ROW_ID_COL].to_numpy())
 
+    # Full float64 precision: saved probabilities should not be truncated to 8 decimals
+    probs_p = pred_p["y_prob"].to_numpy(dtype=np.float64)
+    assert not np.allclose(probs_p, np.round(probs_p, 8), rtol=0.0, atol=1e-12)
+    recalc_p = compute_ranking_and_calibration_metrics(pred_p["y_true"].to_numpy(), probs_p)
+    assert recalc_p["pr_auc"] == pytest.approx(res_p1["test_metrics"]["pr_auc"], abs=1e-14)
+    assert recalc_p["brier_score"] == pytest.approx(res_p1["test_metrics"]["brier_score"], abs=1e-14)
+
+
+def test_runtime_environment_metadata_recorded_in_manifest(tmp_path: Path) -> None:
+    env = get_runtime_environment_metadata()
+    assert env == {
+        "python_version": platform.python_version(),
+        "scikit_learn_version": sklearn.__version__,
+        "numpy_version": np.__version__,
+        "pandas_version": pd.__version__,
+        "joblib_version": joblib.__version__,
+    }
+
+    proc_dir = _make_synthetic_processed_dir(tmp_path)
+    dummy_raw = tmp_path / "raw_dummy.csv"
+    dummy_raw.write_text("placeholder\n", encoding="utf-8")
+    art_dir = tmp_path / "art_all"
+
+    manifest = run_all_lr_experiments(
+        processed_dir=proc_dir,
+        artifacts_dir=art_dir,
+        raw_path=dummy_raw,
+        verify_raw_sha256=False,
+    )
+    assert manifest["environment"] == env
+    saved_manifest = json.loads((art_dir / "summary" / "run_manifest.json").read_text(encoding="utf-8"))
+    assert saved_manifest["environment"] == env
+    for expected_key in (
+        "generated_at_utc",
+        "model_family",
+        "random_seed",
+        "raw_csv_sha256",
+        "total_experiments",
+        "counts_by_mode",
+        "approved_configs",
+        "experiments",
+    ):
+        assert expected_key in saved_manifest
+
 
 def test_real_lr_artifacts_if_generated() -> None:
     manifest_path = DEFAULT_ARTIFACTS_DIR / "summary" / "run_manifest.json"
@@ -307,6 +371,13 @@ def test_real_lr_artifacts_if_generated() -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["total_experiments"] == 19
     assert manifest["counts_by_mode"] == {"primary": 10, "sensitivity": 6, "dedup": 3}
+    assert set(manifest["environment"].keys()) == {
+        "python_version",
+        "scikit_learn_version",
+        "numpy_version",
+        "pandas_version",
+        "joblib_version",
+    }
 
     prim_df = pd.read_csv(DEFAULT_ARTIFACTS_DIR / "summary" / "primary_summary.csv")
     sens_df = pd.read_csv(DEFAULT_ARTIFACTS_DIR / "summary" / "sensitivity_summary.csv")
@@ -317,3 +388,12 @@ def test_real_lr_artifacts_if_generated() -> None:
     assert len(sens_df) == 6
     assert len(dedup_df) == 3
     assert len(all_val_df) == 19 * 8
+
+    c_preds = pd.read_csv(DEFAULT_ARTIFACTS_DIR / "primary" / "C" / "test_predictions.csv")
+    c_summary = json.loads((DEFAULT_ARTIFACTS_DIR / "primary" / "C" / "run_summary.json").read_text(encoding="utf-8"))
+    c_recalc = compute_ranking_and_calibration_metrics(
+        c_preds["y_true"].to_numpy(), c_preds["y_prob"].to_numpy(dtype=np.float64)
+    )
+    assert c_recalc["pr_auc"] == pytest.approx(c_summary["test_metrics"]["pr_auc"], abs=1e-13)
+    assert c_recalc["roc_auc"] == pytest.approx(c_summary["test_metrics"]["roc_auc"], abs=1e-13)
+    assert c_recalc["brier_score"] == pytest.approx(c_summary["test_metrics"]["brier_score"], abs=1e-13)
