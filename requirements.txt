@@ -1,0 +1,9 @@
+# Phase 1: Dataset Acquisition & Exploratory Data Analysis
+ucimlrepo>=0.0.7
+pandas>=2.0.0
+numpy>=1.26.0
+matplotlib>=3.8.0
+seaborn>=0.13.0
+jupyter>=1.0.0
+ipykernel>=6.29.0
+nbconvert>=7.16.0,<7.18.0
