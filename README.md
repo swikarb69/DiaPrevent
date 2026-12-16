@@ -95,6 +95,21 @@ python -m jupyter nbconvert --to notebook --execute --inplace --ExecutePreproces
 - **Data Verification & EDA:** Verified `253,680` rows x `22` columns, `0` missing values, `24,206` duplicate feature+target profiles (`9.54%`), and a `6.18:1` class imbalance (`86.07%` vs `13.93%`) in `notebooks/01_dataset_exploration.ipynb`.
 - **Research Profile:** Documented all 21 feature definitions, variable scale caveats (binary vs. ordinal vs. numerical), cross-sectional associations, leakage risks, and limitations in `reports/dataset_profile.md`, establishing the Phase 2 research question comparing lifestyle-only, health-indicator-only, and combined feature sets.
 
+## Phase 2: Preprocessing & Dual-Control Splitting
+
+- **Protocol & Report:** See `reports/phase2_research_protocol.md` and `reports/phase2_preprocessing_report.md`.
+- **Generate Processed Splits & Manifests** (saved under `data/processed/`, ignored by Git):
+
+```powershell
+python -m src.data.prepare_datasets
+```
+
+- **Run Automated Pipeline Tests:**
+
+```powershell
+pytest -v
+```
+
 ## Attribution & Licensing
 
 - **Repository Attribution:** CDC Diabetes Health Indicators, UCI Machine Learning Repository (Dataset ID `891`, DOI `10.24432/C53919`), derived from CDC BRFSS 2014 survey data (`https://www.cdc.gov/brfss/annual_data/annual_2014.html`).
