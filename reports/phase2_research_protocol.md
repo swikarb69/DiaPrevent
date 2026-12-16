@@ -1,12 +1,12 @@
 # DiaPrevent — Phase 2 Research Protocol & Preprocessing Design
 
-**Project:** DiaPrevent — AI-Assisted Diabetes Risk Assessment and Preventive Health Platform  
-**Protocol File:** `reports/phase2_research_protocol.md`  
-**Date:** 2026-12-16  
-**Baseline Commit:** `5fb850b` (`main`)  
+**Project:** DiaPrevent — AI-Assisted Diabetes Risk Assessment and Preventive Health Platform
+**Protocol File:** `reports/phase2_research_protocol.md`
+**Date:** 2026-12-16
+**Baseline Commit:** `5fb850b` (`main`; updated after `9f402cd` leakage audit)
 **Dataset Verified:** `data/raw/diabetes_health_indicators.csv` (`253,680` rows x `22` columns; SHA-256: `5449F01A01BED2B3326145B2A5679AD1215651F3BB8D826A9FA4E495C11A5EFF`)
 
-> **Distinction Between Verified Facts and Proposed Design:**  
+> **Distinction Between Verified Facts and Proposed Design:**
 > All counts, proportions, profile uniqueness numbers, and overlap checks in this document were directly measured from `data/raw/diabetes_health_indicators.csv`. All split rules, feature-group tracks, preprocessing pipelines, and evaluation thresholds represent the **proposed Phase 2 experimental protocol** prior to any model training or data transformation.
 
 ---
@@ -113,17 +113,23 @@ Direct inspection of `data/raw/diabetes_health_indicators.csv` (`253,680` rows) 
    - **`4,667 / 38,052` (`12.26%`)** validation rows and **`4,620 / 38,052` (`12.14%`)** test rows had an **exact 22-column `(X, y)` copy** in the training set.
 4. **Conflicting Labels Define a Hard Noise Floor:** Across `1,566` identical 21-feature profiles (`5,218` rows), both `Diabetes_binary = 0` and `Diabetes_binary = 1` occur—reflecting unmeasured clinical/genetic variance and undiagnosed diabetes. Even under Option B (dropping exact `(X, y)` duplicates), those `1,566` profiles remain as `3,132` contradictory pairs (`229,474 - 227,908 = 1,566`).
 
-### Primary vs. Sensitivity Strategy
+### Primary vs. Sensitivity Strategy (Combined with Splitting Protocol)
 
-- **Primary Strategy (Option A — Retain All Observations + Group-Aware Splitting):** Retain all `253,680` rows to preserve natural BRFSS prevalence (`13.93%`) and population weighting, while assigning all occurrences of any identical 21-feature profile `X` to the **same** partition (`train`, `val`, or `test`).
-- **Sensitivity Strategy (Option B — Exact `(X, y)` Deduplicated Dataset):** Evaluate the `229,474`-row deduplicated dataset (still grouped by 21-feature profile `X` so the `1,566` conflicting pairs cannot straddle partitions) to confirm that experiment rankings (`A` vs `B` vs `C`) are robust to profile multiplicity.
+- **Primary Strategy (Option A — Retain All Observations + Dual-Control Group-Aware Splitting):** Retain all `253,680` rows to preserve natural BRFSS prevalence (`13.93%`) and population weighting, using the **21-feature (`C`) group-aware split** as the primary paired benchmark and **per-experiment signature-grouped splits** as reduced-feature generalization sensitivity checks (Section 7).
+- **Duplicate Sensitivity Strategy (Option B — Exact `(X, y)` Deduplicated Dataset):** Evaluate Primary Experiments **A**, **B**, and **C** on the `229,474`-row `(X, y)` deduplicated dataset (`15.2945%` positive), **still grouped by the 21-feature profile `X`** using the identical deterministic splitter (`seed = 42`). Because all `1,566` conflicting-label profiles (`3,132` contradictory `(X, 0)` / `(X, 1)` rows remaining after `(X, y)` deduplication) share the same 21-feature key, each conflicting pair is assigned together to a single partition rather than straddling train/val/test.
+  - *Verified Deduplicated `70 / 15 / 15` Split Counts (`seed = 42`):*
+    - **Train:** `160,642` rows (`70.00%`), `24,573` positive (`15.297%`)
+    - **Validation:** `34,416` rows (`15.00%`), `5,262` positive (`15.289%`)
+    - **Test:** `34,416` rows (`15.00%`), `5,262` positive (`15.289%`)
+    - **Cross-split 21-feature profile overlap:** `0` (`train ∩ val = 0`, `train ∩ test = 0`, `val ∩ test = 0`).
 
 ---
 
 ## 6. Data-Leakage Considerations
 
-### 1. Partition & Preprocessing Leakage
-- **Duplicate-Profile Leakage:** Prevented by grouping splits on the 21-feature profile ID (`0` cross-split profile overlap).
+### 1. Partition, Preprocessing & Threshold Leakage
+- **Full-Profile Duplicate Prevention:** Controlled in the primary benchmark by grouping splits on the complete 21-feature predictor signature (`0` cross-split 21-feature overlap).
+- **Reduced-Feature Signature Overlap:** Controlled via mandatory per-experiment signature-grouped sensitivity splits for reduced-feature sets (`A`, `B`, `B-S1`, `C-S1`, `B-S2`, `C-S2`), as detailed in Section 7.
 - **Preprocessing Leakage:** Imputers, scalers, encoders, and any future feature transformations must fit **exclusively on the training split** inside `sklearn.pipeline.Pipeline` objects.
 - **Threshold Leakage:** Classification decision thresholds must be tuned **only on validation predictions**, never on the held-out test set.
 
@@ -140,22 +146,70 @@ Several variables in Experiment B reflect **healthcare utilization, post-diagnos
 
 ---
 
-## 7. Proposed Splitting Strategy
+## 7. Approved Dual-Control Splitting Methodology
 
-### Three-Way Partition Design
+A post-protocol leakage audit revealed that grouping solely on all `21` features (`C`) guarantees `0.00%` 21-feature overlap, yet leaves substantial **reduced-feature signature overlap** between `train` and `val`/`test` when models use fewer columns (`97.40%` test-row overlap in `A`, `26.35%` in `B`, `61.49%` in `B-S2`, `28.38%` in `C-S2`, `99.97%` in `D0`, `100.00%` in `A0`). At the same time, linking records by connected components across experiments either collapses into a `99.04%–100.00%` giant component (`{C, A, B, B0}` or all 10 experiments) or forces `10.44%–35.47%` of held-out rows into unseen `(Age, Sex, Education, Income)` demographic strata (`{C, A, B}` or `{C, A, B, S1, S2}`).
 
-- **Split Proportions:** **`70%` Train / `15%` Validation / `15%` Test** (`14 / 3 / 3` across 20 stratified group buckets).
-  - *Rationale:* With `253,680` rows (`35,346` positives), `15%` provides ~`37,900` rows (~`5,290` positive cases) each in validation and test—large enough for tight confidence intervals on PR-AUC, ROC-AUC, subgroup calibration, and threshold selection, while retaining ~`177,900` rows (~`24,760` positives) for training and k-fold cross-validation within `train`.
-- **Shared Locked Partition Across All Experiments:** Group on the **full 21-feature profile ID** (`227,908` groups) once and reuse the exact same `train` / `val` / `test` indices across Experiments A, B, C, D0, A0, B0, and Sensitivity Variants S1/S2 so all comparisons evaluate on the exact same held-out records.
-- **Group-Aware Stratification:** Stratify groups by `(label_type: pure-0 / pure-1 / mixed, group_size_bin)` with fixed `RANDOM_SEED = 42` before assigning groups to `train` (`14/20`), `val` (`3/20`), and `test` (`3/20`).
-- **Verified Feasibility Check on Raw CSV (`seed = 42`):**
-  - **Train:** `177,902` rows (`70.13%`), `159,562` unique profiles, `24,762` positive (`13.919%`)
-  - **Validation:** `37,911` rows (`14.94%`), `34,176` unique profiles, `5,293` positive (`13.962%`)
-  - **Test:** `37,867` rows (`14.93%`), `34,170` unique profiles, `5,291` positive (`13.973%`)
-  - **Cross-split 21-feature profile overlap:** **`0` (`train ∩ val = 0`, `train ∩ test = 0`, `val ∩ test = 0`)**.
-- **Test-Set Isolation & Resampling Rule:**
-  - The `test` partition remains strictly untouched until final evaluation of locked pipelines.
-  - **No SMOTE, oversampling, undersampling, imputation, or scaling** may occur before splitting; any class-weighting or resampling experiments in Phase 2 must apply strictly inside training folds.
+Accordingly, DiaPrevent adopts an approved **Dual-Control Splitting Methodology**.
+
+### 7.1 Deterministic Reproducible Splitting Algorithm (`seed = 42`)
+
+Given a dataframe `df`, target column `y = Diabetes_binary`, grouping signature columns `cols`, and `RANDOM_SEED = 42`:
+
+1. Aggregate unique signatures via `grp = df.groupby(cols, sort=False)[y].agg(n="size", pos="sum").reset_index()` (exact tuple equality—no lossy hashing).
+2. Assign each unique signature a `label_type`: `0` (pure negative: `pos == 0`), `1` (pure positive: `pos == n`), or `2` (conflicting/mixed: `0 < pos < n`).
+3. Assign each unique signature a `size_bin` via `pd.cut(grp["n"], bins=[0, 1, 2, 5, 10, max(max_n, 11) + 1], labels=False)`, and form `stratum = label_type + "_" + size_bin`.
+4. Iterate over strata sorted deterministically (`sort=True`); within each stratum, shuffle the group indices using `np.random.default_rng(42)` and assign bucket `pos_i % 20` (`0..19`).
+5. Map buckets `< 14` to **`train`** (`70%`), `14..16` to **`val`** (`15%`), and `17..19` to **`test`** (`15%`), then merge partition labels back to `df` on `cols`.
+6. Enforce **test-set isolation** (the `test` partition remains untouched until final locked evaluation) and **no pre-split transforms** (zero SMOTE, oversampling, imputation, or scaling before splitting).
+
+### 7.2 Primary Benchmark Split — Common 21-Feature (`C`) Group-Aware Split
+
+- **Grouping Key:** Complete `21`-feature predictor signature (`C = L + H + D`, `227,908` unique profiles).
+- **Shared Across:** All experiments (`D0`, `A0`, `B0`, `A`, `B`, `C`, `B-S1`, `C-S1`, `B-S2`, `C-S2`) so every model evaluates on the **exact same held-out test records** (enabling paired statistical comparisons).
+- **Verified Partition Counts (`seed = 42`):**
+  - **Train:** `177,902` rows (`70.13%`), `159,562` unique 21-feature profiles, `24,762` positive (`13.919%`)
+  - **Validation:** `37,911` rows (`14.94%`), `34,176` unique 21-feature profiles, `5,293` positive (`13.962%`)
+  - **Test:** `37,867` rows (`14.93%`), `34,170` unique 21-feature profiles, `5,291` positive (`13.973%`)
+  - **Cross-partition 21-feature overlap:** **`0`** (`train ∩ val = 0`, `train ∩ test = 0`, `val ∩ test = 0`).
+
+### 7.3 Mandatory Signature-Grouped Sensitivity Splits
+
+To verify that reduced-feature performance is not inflated by repeated covariate signatures crossing splits, run **separate group-aware splits** (using the Section 7.1 algorithm with `seed = 42`) for **`A`**, **`B`**, **`B-S1`**, **`C-S1`**, **`B-S2`**, and **`C-S2`**, where each experiment groups by its **own exact predictor signature**:
+
+| Experiment | # Feats | Unique Signatures | Test Row Overlap Under Common `C` Split | Separate Split: Train % (Pos %) | Separate Split: Val % (Pos %) | Separate Split: Test % (Pos %) | Cross-Split Sig Overlap |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **A (`L+D`)** | `9` | `17,820` | `97.40%` | `68.24%` (`14.137%`) | `16.26%` (`13.369%`) | `15.50%` (`13.630%`) | **`0`** |
+| **B (`H+D`)** | `16` | `193,706` | `26.35%` | `70.13%` (`13.917%`) | `14.90%` (`13.965%`) | `14.96%` (`13.978%`) | **`0`** |
+| **B-S1 (`H_S1+D`)** | `13` | `186,804` | `29.99%` | `70.20%` (`13.915%`) | `14.92%` (`13.943%`) | `14.88%` (`14.009%`) | **`0`** |
+| **C-S1 (`L+H_S1+D`)** | `18` | `225,055` | `3.42%` | `70.11%` (`13.927%`) | `14.95%` (`13.940%`) | `14.94%` (`13.956%`) | **`0`** |
+| **B-S2 (`H_S2+D`)** | `10` | `118,303` | `61.49%` | `70.06%` (`13.959%`) | `15.16%` (`13.705%`) | `14.78%` (`14.047%`) | **`0`** |
+| **C-S2 (`L+H_S2+D`)** | `15` | `189,041` | `28.38%` | `69.91%` (`13.964%`) | `15.11%` (`13.774%`) | `14.98%` (`13.951%`) | **`0`** |
+
+- **Role of Sensitivity Splits:** These separate splits test **generalization to unseen feature combinations** and are **not replacements** for the primary benchmark (note that separate splits share only `15.50%` of `test_C` with `test_A` and `14.74%` with `test_B`, preventing paired row-level comparison).
+
+### 7.4 Reference Baselines (`D0`, `A0`, `B0`)
+
+- **`D0` (`D`, `4` features; `1,128` signatures)**, **`A0` (`L`, `5` features; `32` signatures)**, and **`B0` (`H`, `12` features; `69,731` signatures)** must be evaluated strictly on the **common primary benchmark (`C`) split**.
+- **Do NOT force zero-signature-overlap splits on `A0` or `D0`:** Forcing disjoint signatures on `A0` (max signature `68,351` rows) warps split sizes to `54.53% / 35.86% / 9.62%` with `10.27%` vs. `19.02%` positivity, and on `D0` (max `4,161` rows) warps positivity to `11.80%` vs. `15.86%`. In low-dimensional categorical grids (`32` lifestyle cells or `1,128` demographic cells across `253,680` adults), repeated signatures are **natural population patterns**, not automatic evidence of respondent duplication.
+
+### 7.5 Scientific Interpretation Rules (Primary vs. Sensitivity)
+
+All Phase 2 reporting must explicitly distinguish four distinct concepts:
+1. **Duplicate full-profile prevention:** Ensuring identical 21-feature survey vectors do not appear in multiple partitions (enforced in the primary `C` split).
+2. **Reduced-feature signature overlap:** Co-occurrence of identical feature subsets across splits when evaluating models with `< 21` features (measured and stress-tested via Section 7.3).
+3. **Actual respondent-level leakage:** Whether the same physical person participated more than once across partitions—**cannot be conclusively identified** without respondent IDs (BRFSS rows carry no persistent person identifier). Accordingly, **do not claim that sensitivity experiments prove individual-level leakage**.
+4. **Generalization to unseen feature combinations:** What the per-experiment signature-grouped sensitivity splits measure. Primary (`C`-split) and sensitivity experiments estimate **different generalization settings**: in-distribution population screening on paired held-out records versus extrapolation to completely unseen covariate profiles.
+
+### 7.6 Split Validation & Reproducibility Assertions
+
+Before saving or consuming any split in Phase 2, automated checks must assert:
+- **Exact feature signatures:** Every experiment's column list matches Section 3 with `0` missing/duplicate column names.
+- **Split membership:** Every row (`253,680` primary; `229,474` deduplicated) is assigned to exactly one of `{train, val, test}`.
+- **Cross-partition overlap:** `0` shared grouping signatures across `(train, val)`, `(train, test)`, and `(val, test)` for the grouping key used.
+- **Target proportions:** Positive rate in `train`, `val`, and `test` stays within `±0.5` percentage points of overall dataset prevalence (`13.93%` primary; `15.29%` deduplicated).
+- **Split sizes:** Primary split remains within `±1%` of `70% / 15% / 15%` (`±2.5%` tolerance for `A`'s `17,820`-signature split).
+- **Fixed seed & test isolation:** `RANDOM_SEED = 42` produces bit-identical assignments across runs, and `test` indices are excluded from all fitting, imputation, scaling, encoding, and threshold selection steps.
 
 ---
 
@@ -209,19 +263,19 @@ With `86.07%` negative cases (`Diabetes_binary = 0`), a naive majority-class bas
 
 ## 10. Experimental Comparison Plan
 
-| Experiment ID | Feature Set | # Features | Purpose in Research Design |
-|---|---|---|---|
-| **D0** | Demographics only (`D`) | `4` | Reference demographic baseline |
-| **A0** | Lifestyle only (`L`, unadjusted) | `5` | Unadjusted behavioral signal reference |
-| **B0** | Health indicators only (`H`, unadjusted) | `12` | Unadjusted clinical/health signal reference |
-| **A (Primary)** | Lifestyle + Demographics (`L + D`) | `9` | Primary lifestyle track (fairly adjusted) |
-| **B (Primary)** | Health Indicators + Demographics (`H + D`) | `16` | Primary health-indicator track (fairly adjusted) |
-| **C (Primary)** | Combined (`L + H + D`) | `21` | Primary combined track testing incremental lift over A and B |
-| **B-S1 / C-S1** | Drop `{CholCheck, AnyHealthcare, NoDocbcCost}` | `13` / `18` | Sensitivity to healthcare-utilization / monitoring leakage |
-| **B-S2 / C-S2** | Also drop `{GenHlth, DiffWalk, PhysHlth}` | `10` / `15` | Sensitivity to potentially downstream symptom/status indicators |
-| **Dedup Sensitivity** | Re-run Primary A, B, C on `229,474` deduplicated `(X, y)` rows | `9 / 16 / 21` | Sensitivity to exact duplicate survey profiles |
+| Experiment ID | Feature Set | # Features | Split Protocol | Purpose in Research Design |
+|---|---|---|---|---|
+| **D0** | Demographics only (`D`) | `4` | Common `C` split | Reference demographic baseline |
+| **A0** | Lifestyle only (`L`, unadjusted) | `5` | Common `C` split | Unadjusted behavioral signal reference (no forced zero-overlap split) |
+| **B0** | Health indicators only (`H`, unadjusted) | `12` | Common `C` split | Unadjusted clinical/health signal reference |
+| **A (Primary)** | Lifestyle + Demographics (`L + D`) | `9` | Common `C` + Own-Sig Sensitivity | Primary lifestyle track + unseen-combination sensitivity |
+| **B (Primary)** | Health Indicators + Demographics (`H + D`) | `16` | Common `C` + Own-Sig Sensitivity | Primary health-indicator track + unseen-combination sensitivity |
+| **C (Primary)** | Combined (`L + H + D`) | `21` | Common `C` split | Primary combined track testing incremental lift over A and B |
+| **B-S1 / C-S1** | Drop `{CholCheck, AnyHealthcare, NoDocbcCost}` | `13` / `18` | Common `C` + Own-Sig Sensitivity | Sensitivity to healthcare-utilization / monitoring leakage |
+| **B-S2 / C-S2** | Also drop `{GenHlth, DiffWalk, PhysHlth}` | `10` / `15` | Common `C` + Own-Sig Sensitivity | Sensitivity to potentially downstream symptom/status indicators |
+| **Dedup Sensitivity** | Primary A, B, C on `229,474` deduplicated `(X, y)` rows | `9 / 16 / 21` | 21-feat `C`-grouped Dedup Split | Sensitivity to exact duplicate survey profiles (`15.29%` pos) |
 
-Across each experiment, evaluate at least one linear baseline (**Logistic Regression** with class-balance weighting sensitivity) and one non-linear tree-based family (**HistGradientBoostingClassifier / Random Forest / LightGBM-style GBDT**) using identical splits and metric suites.
+Across each experiment, evaluate at least one linear baseline (**Logistic Regression** with class-balance weighting sensitivity) and one non-linear tree-based family (**HistGradientBoostingClassifier / Random Forest / LightGBM-style GBDT**) using the protocol split rules and metric suites above.
 
 ---
 
@@ -236,9 +290,10 @@ Across each experiment, evaluate at least one linear baseline (**Logistic Regres
 
 ## 12. Final Implementation Checklist (Ready for Phase 2, Step 2)
 
-- [ ] Lock `RANDOM_SEED = 42` and implement reproducible 21-feature profile-grouped `70% / 15% / 15%` splitter (`src/data/split_dataset.py` or equivalent) with automated assertion that cross-split profile overlap equals `0`.
+- [ ] Lock `RANDOM_SEED = 42` and implement the deterministic signature-grouped `70% / 15% / 15%` splitter (Section 7.1) for the primary 21-feature `C` split, the deduplicated `(X, y)` `C`-grouped split, and the per-experiment signature-grouped sensitivity splits (`A`, `B`, `B-S1`, `C-S1`, `B-S2`, `C-S2`).
+- [ ] Run automated split validation checks verifying feature signatures, complete/disjoint split membership, `0` cross-partition grouping-signature overlap, target proportions, split sizes, seed determinism, and test-set isolation.
 - [ ] Save split indices/metadata cleanly under `data/processed/` (keeping `data/raw/diabetes_health_indicators.csv` immutable and ignored by Git).
 - [ ] Implement shared feature-group constants (`L`, `H`, `D`, `S1`, `S2`) with unit tests verifying all `21` features are accounted for without typos or target leakage.
 - [ ] Build model-specific `ColumnTransformer` preprocessing pipelines (Linear/LR vs. Tree-based) fitted strictly on `train`.
 - [ ] Implement imbalance-aware evaluation module (PR-AUC, ROC-AUC, Brier score, calibration curve, confusion matrix, sensitivity, specificity, precision, F1, balanced accuracy) and validation-only threshold selection.
-- [ ] Execute Primary Experiments (`D0`, `A`, `B`, `C`), unadjusted ablations (`A0`, `B0`), leakage sensitivities (`S1`, `S2`), and duplicate sensitivity (`Option B`) without touching `test` until final locked evaluation.
+- [ ] Execute Primary Experiments (`D0`, `A`, `B`, `C`), unadjusted ablations (`A0`, `B0`), leakage sensitivities (`S1`, `S2`), reduced-signature sensitivity splits, and duplicate sensitivity (`Option B`) without touching `test` until final locked evaluation.
