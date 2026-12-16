@@ -186,31 +186,32 @@ Every executed run must write a structured artifact (JSON/CSV) containing:
 - `confusion_matrix` (`[[TN, FP], [FN, TP]]`) at each operating threshold
 - `execution_time_sec` (fit + inference runtime)
 
-### Paired Statistical Comparisons on Primary Test Set (`n = 37,867`)
+### Confirmatory vs. Sensitivity Inference & Test-Set Identity Rules
 
-Because all primary experiments (`D0`, `A0`, `B0`, `A`, `B`, `C`, `B-S1`, `C-S1`, `B-S2`, `C-S2`) evaluate on the **exact same `37,867` held-out test rows** (`32,576` class `0`, `5,291` class `1`), paired statistical testing is structured into explicit, pre-specified comparison families with exact counts:
+Paired statistical tests (paired bootstrap and McNemar's test) are **valid ONLY when both compared models evaluate on 100% identical test `row_id`s**. Direct manifest verification (`primary_split_manifest.csv`, `sensitivity_splits.csv`, `dedup_split_manifest.csv`) establishes exact test-set identity:
 
-1. **Exact Pre-Specified Primary Comparison Families (`24` Unique Model-Pair Contrasts):**
-   - **Family 1 — Primary Feature-Group Comparisons ($m_1 = 15$ contrasts):** All `5` core hypotheses from Section 1 (`C vs. B`, `C vs. A`, `B vs. A`, `A vs. D0`, `B vs. D0`) evaluated across all `3` model families (`LogisticRegression`, `RandomForest`, `XGBoost`):
-     - `C vs. B` (LR, RF, XGB) `[3]`
-     - `C vs. A` (LR, RF, XGB) `[3]`
-     - `B vs. A` (LR, RF, XGB) `[3]`
-     - `A vs. D0` (LR, RF, XGB) `[3]`
-     - `B vs. D0` (LR, RF, XGB) `[3]`
-   - **Family 2 — Primary Model-Family Comparisons ($m_2 = 9$ contrasts):** All `3` pairwise model-family contrasts (`RandomForest vs. LogisticRegression`, `XGBoost vs. LogisticRegression`, `XGBoost vs. RandomForest`) evaluated on each primary feature-group experiment (`A`, `B`, `C`):
-     - On `A` (`L+D`): `RF vs. LR`, `XGB vs. LR`, `XGB vs. RF` `[3]`
-     - On `B` (`H+D`): `RF vs. LR`, `XGB vs. LR`, `XGB vs. RF` `[3]`
-     - On `C` (`L+H+D`): `RF vs. LR`, `XGB vs. LR`, `XGB vs. RF` `[3]`
-   - **Combined Primary Confirmatory Family ($m_{\text{primary}} = m_1 + m_2 = 24$ contrasts):** All `24` primary contrasts share a single Holm–Bonferroni family for the primary endpoint so multiplicity is controlled across both feature-group and model-family claims without splitting into smaller families to ease correction.
-2. **Pre-Specified Sensitivity & Secondary Comparisons (Explicitly Counted Outside the Primary `24`):**
-   - **Family 3 — Primary-Split Leakage-Sensitivity Contrasts ($m_3 = 18$ contrasts):** `C-S1 vs. B-S1`, `C-S2 vs. B-S2`, `C vs. C-S1`, `C vs. C-S2`, `B vs. B-S1`, `B vs. B-S2` across all `3` model families (`6 x 3 = 18` paired contrasts on `n = 37,867`), adjusted via Holm–Bonferroni within Family 3 (`m_3 = 18`).
-   - **Descriptive / Non-Paired Tracks:** Unadjusted baselines (`A0`, `B0`), own-signature sensitivity splits (`A`, `B`, `B-S1`, `C-S1`, `B-S2`, `C-S2` — different test rows), and `dedup_c` (`34,416` test rows) are reported with per-model stratified bootstrap CIs (and optional `dedup_c` paired `C vs. B`, `C vs. A`, `B vs. A` checks clearly labeled as secondary sensitivity analyses).
-3. **Metrics Tested & Multiple-Comparison Mapping:**
-   - **Primary Confirmatory Endpoint ($\Delta\text{PR-AUC}$):** Stratified paired bootstrap resampling (`B = 1,000`, `seed = 42`), drawing **identical sampled test-row indices** across compared models (`32,576` class `0` and `5,291` class `1` draws with replacement per replicate to preserve exact `13.9726%` test prevalence). Report 95% percentile bootstrap CIs for $\Delta\text{PR-AUC}$ alongside two-sided paired bootstrap p-values (`2 * min(P(Delta <= 0), P(Delta >= 0))`, floored at `1 / (B + 1)`), adjusted with **Holm–Bonferroni across all $m_{\text{primary}} = 24$ primary contrasts**.
-   - **Secondary Ranking Endpoint ($\Delta\text{ROC-AUC}$):** Computed on the exact same `B = 1,000` paired bootstrap replicates, Holm–Bonferroni adjusted across its own $m = 24$ secondary family and explicitly labeled secondary to PR-AUC.
-   - **Thresholded Binary Agreement (McNemar's Test):** Executed on paired binary predictions ($\hat{y}_1$ vs. $\hat{y}_2$) generated at each model's **independently validation-selected threshold** (exact binomial when $n_{01} + n_{10} < 25$, continuity-corrected $\chi^2$ otherwise). Because testing two thresholds ($\tau^*_{\text{F1}}$ and $\tau^*_{\text{screen}}$) produces `24 + 24 = 48` primary McNemar p-values, report raw p-values, within-threshold Holm-adjusted p-values ($m = 24$), and combined-threshold Holm-adjusted p-values ($m = 48$).
-4. **Strict Confidence-Interval Interpretation Rule:**
-   - **Statistical significance must NOT be inferred from overlapping or non-overlapping individual confidence intervals alone.** Formal inference must be grounded in the **paired difference bootstrap CI** (whether $\Delta$ excludes `0`) and **Holm-adjusted p-values** with the exact family size $m$ stated, always distinguishing statistical significance from practical/clinical effect size.
+- **Identical Test Observations (`mode="primary"`, `n = 37,867`):** All `10` experiments (`D0`, `A0`, `B0`, `A`, `B`, `C`, `B-S1`, `C-S1`, `B-S2`, `C-S2`) evaluated on `primary_c` share the exact same `37,867` test `row_id`s (`32,576` class `0`, `5,291` class `1`; `100%` overlap).
+- **Non-Identical Test Observations (`mode="sensitivity"` and `mode="dedup"`):** Every own-signature sensitivity split has a different test `row_id` set (`sens_A`: `39,310`; `sens_B`: `37,953`; `sens_B_S1`: `37,748`; `sens_C_S1`: `37,899`; `sens_B_S2`: `37,495`; `sens_C_S2`: `37,996`), sharing only `14.55%–15.50%` of test rows with `primary_c` or each other (`sens_C_S1 ∩ sens_B_S1 = 5,514` [`14.55%`]; `sens_C_S2 ∩ sens_B_S2 = 5,546` [`14.60%`]; `primary_c ∩ sens_C_S1 = 5,748` [`15.18%`]; `primary_c ∩ sens_C_S2 = 5,681` [`15.00%`]; `sens_B ∩ sens_B_S1 = 5,564` [`14.66%`]; `sens_B ∩ sens_B_S2 = 5,549` [`14.62%`]). Likewise, `dedup_c` (`34,416` test rows) shares only `5,200` rows (`13.73%`) with `primary_c`.
+
+#### 1. Primary Confirmatory Inference (`mode="primary"`, `n = 37,867`, Identical Test Set)
+- **Combined Primary Confirmatory Family ($m_{\text{primary}} = m_1 + m_2 = 24$ paired contrasts):**
+  - **Family 1 — Primary Feature-Group Comparisons ($m_1 = 15$ contrasts):** `C vs. B`, `C vs. A`, `B vs. A`, `A vs. D0`, and `B vs. D0` across `LogisticRegression`, `RandomForest`, and `XGBoost` (`5 x 3 = 15`).
+  - **Family 2 — Primary Model-Family Comparisons ($m_2 = 9$ contrasts):** `RandomForest vs. LogisticRegression`, `XGBoost vs. LogisticRegression`, and `XGBoost vs. RandomForest` on `A`, `B`, and `C` (`3 x 3 = 9`).
+- **Primary Confirmatory Endpoint ($\Delta\text{PR-AUC}$):** Stratified paired bootstrap resampling (`B = 1,000`, `seed = 42`), drawing **identical sampled test-row indices** across compared models (`32,576` class `0` and `5,291` class `1` draws with replacement per replicate). Report 95% percentile bootstrap CIs for $\Delta\text{PR-AUC}$ and two-sided paired bootstrap p-values (`2 * min(P(Delta <= 0), P(Delta >= 0))`, floored at `1 / (B + 1)`), adjusted with **Holm–Bonferroni across all $m_{\text{primary}} = 24$ primary contrasts**.
+- **Secondary Ranking Endpoint ($\Delta\text{ROC-AUC}$):** Computed on the exact same `B = 1,000` paired bootstrap replicates, treated as a **separate $m = 24$ secondary multiplicity family** (Holm–Bonferroni adjusted within ROC-AUC, secondary to PR-AUC).
+- **Thresholded Binary Agreement (McNemar's Test):** Restricted strictly to predictions on the identical `37,867` primary test observations at each model's **independently validation-selected threshold** (exact binomial when $n_{01} + n_{10} < 25$, continuity-corrected $\chi^2$ otherwise). Testing $\tau^*_{\text{F1}}$ ($m = 24$) and $\tau^*_{\text{screen}}$ ($m = 24$) yields `48` total primary McNemar tests; report raw p-values, within-threshold Holm-adjusted p-values ($m = 24$), and combined-threshold Holm-adjusted p-values ($m = 48$).
+
+#### 2. Secondary Paired Sensitivity Analysis (`mode="primary"` ONLY, `n = 37,867`)
+- **Family 3 — Primary-Split Leakage-Sensitivity Contrasts ($m_3 = 18$ paired contrasts):** `C-S1 vs. B-S1`, `C-S2 vs. B-S2`, `C vs. C-S1`, `C vs. C-S2`, `B vs. B-S1`, and `B vs. B-S2` across `LR`, `RF`, and `XGB` (`6 x 3 = 18`) evaluated **strictly under `mode="primary"`** (where all `6` pairs share the identical `37,867` test `row_id`s). Clearly labeled **secondary/exploratory paired sensitivity**, with Holm–Bonferroni applied within Family 3 (`m_3 = 18` per metric: PR-AUC, ROC-AUC, and McNemar $\tau^*_{\text{F1}}$ / $\tau^*_{\text{screen}}$).
+
+#### 3. Descriptive-Only & Non-Paired Secondary Analyses
+When two runs use **different test observations** (`mode="sensitivity"` own-signature splits, or cross-split comparisons against `primary_c` / `dedup_c`), **do NOT run paired bootstrap, do NOT run McNemar's test, do NOT describe contrasts as paired, and do NOT reuse `primary_c` bootstrap indices** (partial ~15% row overlap also violates independent-sample assumptions):
+- **`A0` and `B0` (`mode="primary"`):** Reported **descriptively** as unadjusted baselines with point estimates and individual stratified bootstrap 95% CIs (`B = 1,000` on `primary_c` test rows), outside confirmatory hypothesis testing.
+- **Own-Signature Sensitivity Experiments (`mode="sensitivity"`: `sens_A`, `sens_B`, `sens_B_S1`, `sens_C_S1`, `sens_B_S2`, `sens_C_S2`):** Reported **descriptively only**—each run reports its own `n_test`, point estimates (PR-AUC, ROC-AUC, Brier, thresholded metrics), and its own independent `B = 1,000` stratified bootstrap 95% CI on its own test set, verifying whether model/feature rankings remain consistent under zero reduced-signature overlap.
+- **Deduplication Sensitivity (`mode="dedup"`, `dedup_c`, `n_test = 34,416`):** Cross-split comparisons against `primary_c` are **descriptive only**. All `dedup_c` models (`dedup A`, `dedup B`, `dedup C`) report point estimates and `dedup_c` stratified bootstrap 95% CIs (`29,154` class `0`, `5,262` class `1`). Because `dedup A`, `dedup B`, and `dedup C` share identical `34,416` `source_row_id` test rows within `dedup_c`, any optional within-`dedup_c` paired contrasts (`C vs. B`, `C vs. A`, `B vs. A` x `3` models = `9` contrasts) are explicitly labeled **exploratory within-`dedup_c` paired sensitivity** (`m_dedup = 9` Holm-adjusted within `dedup_c`) and kept strictly separate from the `24` primary confirmatory tests.
+
+#### 4. Strict Confidence-Interval Interpretation Rule
+- **Statistical significance must NOT be inferred from overlapping or non-overlapping individual confidence intervals alone.** Formal confirmatory inference relies strictly on the **paired difference bootstrap CI** ($\Delta$ excluding `0`) and **Holm-adjusted p-values** on identical test observations with the exact family size $m$ reported, always distinguishing statistical significance from practical/clinical effect size.
 
 ---
 
