@@ -188,18 +188,29 @@ Every executed run must write a structured artifact (JSON/CSV) containing:
 
 ### Paired Statistical Comparisons on Primary Test Set (`n = 37,867`)
 
-Because all primary experiments (`D0`, `A0`, `B0`, `A`, `B`, `C`, `B-S1`, `C-S1`, `B-S2`, `C-S2`) evaluate on the **exact same `37,867` held-out test rows** (`32,576` class `0`, `5,291` class `1`):
+Because all primary experiments (`D0`, `A0`, `B0`, `A`, `B`, `C`, `B-S1`, `C-S1`, `B-S2`, `C-S2`) evaluate on the **exact same `37,867` held-out test rows** (`32,576` class `0`, `5,291` class `1`), paired statistical testing is structured into explicit, pre-specified comparison families with exact counts:
 
-1. **Stratified Paired Bootstrap Resampling (`B = 1,000`, `seed = 42`):**
-   - Each bootstrap replicate draws **identical sampled test-row indices** across all models/experiments being compared, **stratified by `Diabetes_binary`** (`32,576` class `0` draws with replacement and `5,291` class `1` draws with replacement) so every replicate preserves exact test-set class representation (`13.9726%`).
-   - Compute 95% percentile bootstrap confidence intervals for the **paired difference** ($\Delta\text{PR-AUC} = \text{PR-AUC}_{\text{model}_1} - \text{PR-AUC}_{\text{model}_2}$ and $\Delta\text{ROC-AUC}$).
-2. **McNemar's Test at Independently Validation-Locked Thresholds:**
-   - Compare paired binary classification outcomes ($\hat{y}_1$ vs. $\hat{y}_2$) generated at each model's **independently validation-selected threshold** ($\tau^*_{\text{F1}}$ or $\tau^*_{\text{screen}}$) using McNemar's test on discordant test counts ($n_{01}, n_{10}$; exact binomial test when $n_{01} + n_{10} < 25$, continuity-corrected $\chi^2$ otherwise).
-3. **Pre-Specified Family Size & Multiple-Comparison Control:**
-   - Report the exact number of statistical hypothesis tests $m$ conducted (for the primary research question across `3` model families: `C vs. B`, `C vs. A`, `B vs. A`, `A vs. D0` yields $m = 12$ feature-group comparisons; pairwise model-family comparisons on `C` add $m = 3$, total $m = 15$ pre-specified primary comparisons).
-   - Apply **Holm–Bonferroni step-down p-value adjustment** across each pre-specified test family and note multiple-comparison inflation limits for any additional exploratory tests.
+1. **Exact Pre-Specified Primary Comparison Families (`24` Unique Model-Pair Contrasts):**
+   - **Family 1 — Primary Feature-Group Comparisons ($m_1 = 15$ contrasts):** All `5` core hypotheses from Section 1 (`C vs. B`, `C vs. A`, `B vs. A`, `A vs. D0`, `B vs. D0`) evaluated across all `3` model families (`LogisticRegression`, `RandomForest`, `XGBoost`):
+     - `C vs. B` (LR, RF, XGB) `[3]`
+     - `C vs. A` (LR, RF, XGB) `[3]`
+     - `B vs. A` (LR, RF, XGB) `[3]`
+     - `A vs. D0` (LR, RF, XGB) `[3]`
+     - `B vs. D0` (LR, RF, XGB) `[3]`
+   - **Family 2 — Primary Model-Family Comparisons ($m_2 = 9$ contrasts):** All `3` pairwise model-family contrasts (`RandomForest vs. LogisticRegression`, `XGBoost vs. LogisticRegression`, `XGBoost vs. RandomForest`) evaluated on each primary feature-group experiment (`A`, `B`, `C`):
+     - On `A` (`L+D`): `RF vs. LR`, `XGB vs. LR`, `XGB vs. RF` `[3]`
+     - On `B` (`H+D`): `RF vs. LR`, `XGB vs. LR`, `XGB vs. RF` `[3]`
+     - On `C` (`L+H+D`): `RF vs. LR`, `XGB vs. LR`, `XGB vs. RF` `[3]`
+   - **Combined Primary Confirmatory Family ($m_{\text{primary}} = m_1 + m_2 = 24$ contrasts):** All `24` primary contrasts share a single Holm–Bonferroni family for the primary endpoint so multiplicity is controlled across both feature-group and model-family claims without splitting into smaller families to ease correction.
+2. **Pre-Specified Sensitivity & Secondary Comparisons (Explicitly Counted Outside the Primary `24`):**
+   - **Family 3 — Primary-Split Leakage-Sensitivity Contrasts ($m_3 = 18$ contrasts):** `C-S1 vs. B-S1`, `C-S2 vs. B-S2`, `C vs. C-S1`, `C vs. C-S2`, `B vs. B-S1`, `B vs. B-S2` across all `3` model families (`6 x 3 = 18` paired contrasts on `n = 37,867`), adjusted via Holm–Bonferroni within Family 3 (`m_3 = 18`).
+   - **Descriptive / Non-Paired Tracks:** Unadjusted baselines (`A0`, `B0`), own-signature sensitivity splits (`A`, `B`, `B-S1`, `C-S1`, `B-S2`, `C-S2` — different test rows), and `dedup_c` (`34,416` test rows) are reported with per-model stratified bootstrap CIs (and optional `dedup_c` paired `C vs. B`, `C vs. A`, `B vs. A` checks clearly labeled as secondary sensitivity analyses).
+3. **Metrics Tested & Multiple-Comparison Mapping:**
+   - **Primary Confirmatory Endpoint ($\Delta\text{PR-AUC}$):** Stratified paired bootstrap resampling (`B = 1,000`, `seed = 42`), drawing **identical sampled test-row indices** across compared models (`32,576` class `0` and `5,291` class `1` draws with replacement per replicate to preserve exact `13.9726%` test prevalence). Report 95% percentile bootstrap CIs for $\Delta\text{PR-AUC}$ alongside two-sided paired bootstrap p-values (`2 * min(P(Delta <= 0), P(Delta >= 0))`, floored at `1 / (B + 1)`), adjusted with **Holm–Bonferroni across all $m_{\text{primary}} = 24$ primary contrasts**.
+   - **Secondary Ranking Endpoint ($\Delta\text{ROC-AUC}$):** Computed on the exact same `B = 1,000` paired bootstrap replicates, Holm–Bonferroni adjusted across its own $m = 24$ secondary family and explicitly labeled secondary to PR-AUC.
+   - **Thresholded Binary Agreement (McNemar's Test):** Executed on paired binary predictions ($\hat{y}_1$ vs. $\hat{y}_2$) generated at each model's **independently validation-selected threshold** (exact binomial when $n_{01} + n_{10} < 25$, continuity-corrected $\chi^2$ otherwise). Because testing two thresholds ($\tau^*_{\text{F1}}$ and $\tau^*_{\text{screen}}$) produces `24 + 24 = 48` primary McNemar p-values, report raw p-values, within-threshold Holm-adjusted p-values ($m = 24$), and combined-threshold Holm-adjusted p-values ($m = 48$).
 4. **Strict Confidence-Interval Interpretation Rule:**
-   - **Statistical significance must NOT be inferred from overlapping or non-overlapping individual confidence intervals alone.** Formal inference must be grounded in the **paired difference bootstrap CI** (whether $\Delta$ excludes `0`) and **Holm-adjusted McNemar p-values**, always distinguishing statistical significance from practical/clinical effect size.
+   - **Statistical significance must NOT be inferred from overlapping or non-overlapping individual confidence intervals alone.** Formal inference must be grounded in the **paired difference bootstrap CI** (whether $\Delta$ excludes `0`) and **Holm-adjusted p-values** with the exact family size $m$ stated, always distinguishing statistical significance from practical/clinical effect size.
 
 ---
 
