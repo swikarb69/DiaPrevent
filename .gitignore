@@ -20,6 +20,11 @@ dist/
 data/raw/
 data/processed/
 
+# Generated model artifacts, predictions, and serialized pipelines
+artifacts/
+*.joblib
+*.pkl
+
 # Environment variables, credentials, and secrets
 .env
 .env.*
