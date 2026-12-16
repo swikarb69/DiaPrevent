@@ -331,6 +331,68 @@ def test_load_experiment_splits_excludes_identifiers() -> None:
         load_experiment_splits("D0", mode="sensitivity")
 
 
+def test_all_sensitivity_splits_reconstruct_independently_and_deterministically(
+    raw_df_and_sha: tuple[pd.DataFrame, str],
+) -> None:
+    if not (DEFAULT_PROCESSED_DIR / "manifests" / "sensitivity_splits.csv").exists():
+        pytest.skip("Processed artifacts not generated yet.")
+
+    raw_df, _ = raw_df_and_sha
+    sens_manifest = pd.read_csv(DEFAULT_PROCESSED_DIR / "manifests" / "sensitivity_splits.csv")
+    feature_manifest = json.loads(
+        (DEFAULT_PROCESSED_DIR / "manifests" / "feature_groups.json").read_text(encoding="utf-8")
+    )
+    metadata = json.loads(
+        (DEFAULT_PROCESSED_DIR / "manifests" / "dataset_metadata.json").read_text(encoding="utf-8")
+    )
+    seed = int(metadata["random_seed"])
+    assert seed == RANDOM_SEED
+
+    # Every source row_id 0..253679 present exactly once in sensitivity_splits.csv
+    assert np.array_equal(sens_manifest[ROW_ID_COL].to_numpy(), np.arange(EXPECTED_RAW_ROWS))
+
+    for exp_id in SENSITIVITY_SPLIT_EXPERIMENTS:
+        spec = EXPERIMENTS[exp_id]
+        col = spec.manifest_column
+        assert col is not None
+        manifest_features = feature_manifest["experiments"][exp_id]["features"]
+        assert manifest_features == list(spec.features)
+
+        # 1. Reproducibility: regenerating split from raw_df + manifest features + seed matches saved manifest
+        regen_split, _ = assign_group_stratified_split(raw_df, manifest_features, seed=seed)
+        assert np.array_equal(regen_split.to_numpy(), sens_manifest[col].to_numpy())
+
+        # 2. Complete, disjoint row assignment across train/val/test
+        sp_vals = sens_manifest[col].to_numpy()
+        tr_ids = set(sens_manifest.loc[sp_vals == "train", ROW_ID_COL].tolist())
+        va_ids = set(sens_manifest.loc[sp_vals == "val", ROW_ID_COL].tolist())
+        te_ids = set(sens_manifest.loc[sp_vals == "test", ROW_ID_COL].tolist())
+        assert len(tr_ids & va_ids) == 0
+        assert len(tr_ids & te_ids) == 0
+        assert len(va_ids & te_ids) == 0
+        assert len(tr_ids) + len(va_ids) + len(te_ids) == EXPECTED_RAW_ROWS
+
+        # 3. Independent reconstruction from raw_df + manifest matches load_experiment_splits identically
+        X_tr, y_tr, X_va, y_va, X_te, y_te = load_experiment_splits(exp_id, mode="sensitivity")
+        raw_tr_X = raw_df.loc[sp_vals == "train", manifest_features].reset_index(drop=True)
+        raw_va_X = raw_df.loc[sp_vals == "val", manifest_features].reset_index(drop=True)
+        raw_te_X = raw_df.loc[sp_vals == "test", manifest_features].reset_index(drop=True)
+        pd.testing.assert_frame_equal(X_tr, raw_tr_X)
+        pd.testing.assert_frame_equal(X_va, raw_va_X)
+        pd.testing.assert_frame_equal(X_te, raw_te_X)
+        pd.testing.assert_series_equal(y_tr, raw_df.loc[sp_vals == "train", TARGET_COL].reset_index(drop=True))
+        pd.testing.assert_series_equal(y_va, raw_df.loc[sp_vals == "val", TARGET_COL].reset_index(drop=True))
+        pd.testing.assert_series_equal(y_te, raw_df.loc[sp_vals == "test", TARGET_COL].reset_index(drop=True))
+
+        # 4. Zero experiment-specific signature overlap on the loaded (X_train, X_val, X_test)
+        sig_tr = set(map(tuple, X_tr.to_numpy().tolist()))
+        sig_va = set(map(tuple, X_va.to_numpy().tolist()))
+        sig_te = set(map(tuple, X_te.to_numpy().tolist()))
+        assert len(sig_tr & sig_va) == 0
+        assert len(sig_tr & sig_te) == 0
+        assert len(sig_va & sig_te) == 0
+
+
 # ---------------------------------------------------------------------------
 # 5. Training-only preprocessing pipelines (Linear vs. Tree)
 # ---------------------------------------------------------------------------

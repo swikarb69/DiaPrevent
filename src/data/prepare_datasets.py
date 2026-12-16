@@ -206,7 +206,11 @@ def load_experiment_splits(
             pd.read_csv(processed_dir / "primary" / f"{part}.csv")
             for part in ("train", "val", "test")
         ]
-        full_df = pd.concat(primary_parts, ignore_index=True)
+        full_df = (
+            pd.concat(primary_parts, ignore_index=True)
+            .sort_values(ROW_ID_COL, kind="mergesort")
+            .reset_index(drop=True)
+        )
         sens_manifest = pd.read_csv(
             processed_dir / "manifests" / "sensitivity_splits.csv",
             usecols=[ROW_ID_COL, spec.manifest_column],

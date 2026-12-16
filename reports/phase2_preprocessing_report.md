@@ -1,10 +1,10 @@
 # DiaPrevent — Phase 2 Preprocessing & Splitting Report
 
-**Project:** DiaPrevent — AI-Assisted Diabetes Risk Assessment and Preventive Health Platform  
-**Report File:** `reports/phase2_preprocessing_report.md`  
-**Protocol Implemented:** `reports/phase2_research_protocol.md` (Dual-Control Splitting Methodology)  
-**Generated At (UTC):** `2026-12-16T15:45:02Z`  
-**Random Seed:** `42`  
+**Project:** DiaPrevent — AI-Assisted Diabetes Risk Assessment and Preventive Health Platform
+**Report File:** `reports/phase2_preprocessing_report.md`
+**Protocol Implemented:** `reports/phase2_research_protocol.md` (Dual-Control Splitting Methodology)
+**Generated At (UTC):** `2026-12-16T15:45:02Z`
+**Random Seed:** `42`
 **Status:** Executed and verified with zero model training (`11/11` automated tests passing)
 
 ---
@@ -73,7 +73,14 @@ All counts below are directly verified execution outputs from `data/processed/ma
 | **`B-S2` (`10` feats)** | `118,303` | `177,724` (`70.06%` / `13.959%`) | `38,461` (`15.16%` / `13.705%`) | `37,495` (`14.78%` / `14.047%`) | **`0`** |
 | **`C-S2` (`15` feats)** | `189,041` | `177,359` (`69.91%` / `13.964%`) | `38,325` (`15.11%` / `13.774%`) | `37,996` (`14.98%` / `13.951%`) | **`0`** |
 
-*(Protocol note: Because `A` has `17,820` groups with largest group size `1,854`, its sensitivity split exhibits a `±1.76%` partition-size spread and `±0.564` pp target-rate spread around `13.933%`, verified within `size_tol_pct=2.5` and `target_tol_pp=0.75`. All other splits satisfy `size_tol_pct=1.0` and `target_tol_pp=0.5`.)*
+### Documented Experiment `A` Tolerance Exception (`±0.75` pp / `±2.5%`)
+
+Under the approved Section 7.1 deterministic splitter (`RANDOM_SEED = 42`), Experiment `A` (`L+D`, `9` features, `17,820` groups) contains `7,971` mixed-label groups spanning `218,998` rows (`86.33%` of the dataset), including `4,051` mixed groups with `> 10` rows (`197,662` rows, up to `1,854` rows in a single group). Across a `50`-seed verification sweep (`seeds 0..49`) using the unmodified deterministic splitter, only `9 / 50` seeds (`18%`) met both `±0.5` pp target-rate and `±1.0%` size tolerances simultaneously (median max deviations: `0.646` pp and `1.178%`; maxima: `1.541` pp and `2.794%`). Under locked `seed = 42`, `A`'s validation positivity (`13.3692%`, `-0.5641` pp from `13.9333%`) and size (`68.24% / 16.26% / 15.50%`, `±1.76%`) fall below the 50-seed median. The `±0.75` pp and `±2.5%` tolerance exception is therefore explicitly documented in both `reports/phase2_research_protocol.md` and `src/data/splitting.py` to preserve fixed `seed = 42` without seed cherry-picking or modifying the splitter. All other splits (`primary_c`, `dedup_c`, `B`, `B-S1`, `C-S1`, `B-S2`, `C-S2`) satisfy `size_tol_pct = 1.0` and `target_tol_pp = 0.5`.
+
+### Sensitivity Manifest Reconstruction & Determinism Verification
+
+- `data/processed/manifests/sensitivity_splits.csv` stores `row_id` (`0..253,679`), `Diabetes_binary`, and exact split assignments (`split_A`, `split_B`, `split_B_S1`, `split_C_S1`, `split_B_S2`, `split_C_S2`), alongside `feature_groups.json` and `dataset_metadata.json` (`random_seed = 42`, raw CSV SHA-256).
+- Both `load_experiment_splits(exp_id, mode="sensitivity")` and independent reconstruction from `data/raw/diabetes_health_indicators.csv` + `sensitivity_splits.csv` yield identical `(X_train, y_train, X_val, y_val, X_test, y_test)` partitions with complete/disjoint `row_id` coverage, `0` signature overlap, and bit-identical reproducibility when re-running `assign_group_stratified_split(..., seed=42)`.
 
 ---
 
@@ -95,7 +102,7 @@ All counts below are directly verified execution outputs from `data/processed/ma
 
 Executed `pytest -v` under `.venv` (`Python 3.11.15`, `scikit-learn 1.9.1`, `pytest 9.2.0`) on `tests/test_phase2_preprocessing.py`:
 
-- **`11 / 11` tests PASSED in `16.09s`**, verifying:
+- **`12 / 12` tests PASSED** (re-run after final audit updates), verifying:
   - Exact `5 + 12 + 4 = 21` feature partitioning and all `10` experiment definitions.
   - Scale splitting and rejection of identifier/target/unknown columns.
   - Raw CSV schema, `0` missing values, target counts (`218,334` / `35,346`), and SHA-256 integrity.
@@ -103,6 +110,7 @@ Executed `pytest -v` under `.venv` (`Python 3.11.15`, `scikit-learn 1.9.1`, `pyt
   - Deduplication retaining conflicting-label profiles (`1,566` profiles in real dedup output; `3` in synthetic).
   - Deterministic reproducibility (`seed=42`) and complete/disjoint split membership.
   - Zero cross-split signature overlap in `primary_c`, `dedup_c`, and all `6` sensitivity splits (`A`, `B`, `B-S1`, `C-S1`, `B-S2`, `C-S2`).
+  - Independent reconstruction of all `6` sensitivity splits from `sensitivity_splits.csv` + raw CSV, exact `row_id` uniqueness (`0..253,679`), zero signature overlap on loaded `(X_train, X_val, X_test)`, and bit-identical manifest regeneration without undocumented intermediate state.
   - Identifier exclusion in `load_experiment_splits`.
   - Unfitted preprocessors, training-only scaler fitting (verified against shifted `val` `BMI`), unseen ordinal category handling, and tree pipeline invariance.
 
