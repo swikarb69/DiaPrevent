@@ -20,6 +20,10 @@ SENSITIVE_KEY_MARKERS = (
     "authorization",
     "cookie",
     "credential",
+    "database_url",
+    "db_url",
+    "dsn",
+    "connection_string",
     "email",
     "inputs_json",
     "health_measurements",
@@ -28,9 +32,10 @@ SENSITIVE_KEY_MARKERS = (
 
 _BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]+", re.IGNORECASE)
 _KV_SECRET_RE = re.compile(
-    r"((?:password|secret|token|api_key|authorization|cookie)\s*[=:]\s*)([^\s,;]+)",
+    r"((?:password|secret|token|api_key|authorization|cookie|database_url)\s*[=:]\s*)([^\s,;]+)",
     re.IGNORECASE,
 )
+_URL_CREDENTIAL_RE = re.compile(r"([a-zA-Z0-9+.\-]+://[^:/@\s]+:)([^@\s]+)(@)")
 
 
 def set_request_id(request_id: str | None) -> contextvars.Token[str | None]:
@@ -49,8 +54,9 @@ def get_request_id() -> str | None:
 
 
 def redact_sensitive_text(text: str) -> str:
-    """Scrub common credential or token patterns from free-form log strings."""
+    """Scrub common credential, URL password, or token patterns from free-form log strings."""
     masked = _BEARER_RE.sub(r"\1[REDACTED]", text)
+    masked = _URL_CREDENTIAL_RE.sub(r"\1[REDACTED]\3", masked)
     return _KV_SECRET_RE.sub(r"\1[REDACTED]", masked)
 
 

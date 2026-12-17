@@ -8,9 +8,21 @@ from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from sqlalchemy.engine import URL, make_url
 
 VALID_APP_ENVS = ("development", "test", "staging", "production")
 VALID_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+SUPPORTED_DB_BACKENDS = frozenset({"sqlite", "postgresql"})
+
+
+def mask_database_url(database_url: str | None) -> str | None:
+    """Render a database URL with password masked for safe diagnostics."""
+    if not database_url:
+        return None
+    try:
+        return make_url(database_url).render_as_string(hide_password=True)
+    except Exception:
+        return "[INVALID_DATABASE_URL]"
 
 
 class Settings(BaseSettings):
@@ -34,6 +46,11 @@ class Settings(BaseSettings):
     CORS_ALLOWED_ORIGINS: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
     )
+    DATABASE_URL: str | None = None
+    DB_POOL_SIZE: int = Field(default=5, ge=1, le=50)
+    DB_MAX_OVERFLOW: int = Field(default=10, ge=0, le=100)
+    DB_POOL_TIMEOUT: int = Field(default=30, ge=1, le=120)
+    DB_ECHO: bool = False
 
     @field_validator("APP_NAME", "APP_VERSION", "HOST", mode="before")
     @classmethod
@@ -114,13 +131,41 @@ class Settings(BaseSettings):
             validated.append(cleaned)
         return validated
 
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def _validate_database_url(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("DATABASE_URL must be a connection string.")
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        try:
+            parsed: URL = make_url(cleaned)
+        except Exception as exc:
+            raise ValueError("DATABASE_URL is not a valid SQLAlchemy database URL.") from exc
+
+        backend = parsed.get_backend_name()
+        if backend not in SUPPORTED_DB_BACKENDS:
+            raise ValueError(
+                f"Unsupported DATABASE_URL backend '{backend}'; expected sqlite or postgresql."
+            )
+        if backend == "postgresql" and parsed.drivername in {"postgresql", "postgres"}:
+            parsed = parsed.set(drivername="postgresql+psycopg")
+        return parsed.render_as_string(hide_password=False)
+
     @model_validator(mode="after")
     def _enforce_environment_safety(self) -> Settings:
         if self.APP_ENV == "production":
             if self.DEBUG:
                 raise ValueError("DEBUG cannot be enabled when APP_ENV='production'.")
+            if self.DB_ECHO:
+                raise ValueError("DB_ECHO cannot be enabled when APP_ENV='production'.")
             if "*" in self.CORS_ALLOWED_ORIGINS:
                 raise ValueError("Wildcard '*' CORS origin is disallowed when APP_ENV='production'.")
+            if self.DATABASE_URL and make_url(self.DATABASE_URL).get_backend_name() == "sqlite":
+                raise ValueError("SQLite DATABASE_URL is disallowed when APP_ENV='production'.")
         return self
 
 

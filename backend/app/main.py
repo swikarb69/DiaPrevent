@@ -16,12 +16,14 @@ from app.api.routes.health import router as health_router
 from app.core.config import Settings, get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, reset_request_id, set_request_id
+from app.db.session import DatabaseManager
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create and configure a FastAPI application instance."""
     resolved_settings = settings if settings is not None else get_settings()
     app_logger = configure_logging(resolved_settings.LOG_LEVEL)
+    db_manager = DatabaseManager(resolved_settings) if resolved_settings.DATABASE_URL else None
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
@@ -35,10 +37,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "api_v1_prefix": resolved_settings.API_V1_PREFIX,
                 "log_level": resolved_settings.LOG_LEVEL,
                 "cors_origin_count": len(resolved_settings.CORS_ALLOWED_ORIGINS),
+                "database_configured": db_manager is not None,
+                "database_backend": db_manager.backend_name if db_manager is not None else None,
             },
         )
         yield
         fastapi_app.state.initialized = False
+        if db_manager is not None:
+            db_manager.dispose()
         app_logger.info("DiaPrevent backend shutting down")
 
     application = FastAPI(
@@ -50,6 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url="/redoc" if resolved_settings.APP_ENV != "production" else None,
     )
     application.state.settings = resolved_settings
+    application.state.db = db_manager
     application.state.initialized = True
 
     application.add_middleware(

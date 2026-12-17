@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, get_settings, mask_database_url
 from app.core.logging import StructuredJsonFormatter, reset_request_id, sanitize_log_mapping, set_request_id
 
 
@@ -25,6 +25,11 @@ def test_settings_safe_defaults() -> None:
     assert cfg.PORT == 8000
     assert cfg.LOG_LEVEL == "INFO"
     assert cfg.CORS_ALLOWED_ORIGINS == ["http://localhost:5173", "http://127.0.0.1:5173"]
+    assert cfg.DATABASE_URL is None
+    assert cfg.DB_POOL_SIZE == 5
+    assert cfg.DB_MAX_OVERFLOW == 10
+    assert cfg.DB_POOL_TIMEOUT == 30
+    assert cfg.DB_ECHO is False
 
 
 def test_settings_loads_isolated_env_and_comma_cors(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -76,6 +81,12 @@ def test_settings_loads_isolated_env_and_comma_cors(monkeypatch: pytest.MonkeyPa
         {"CORS_ALLOWED_ORIGINS": ["ftp://invalid.example.com"]},
         {"APP_ENV": "production", "DEBUG": True},
         {"APP_ENV": "production", "CORS_ALLOWED_ORIGINS": ["*"]},
+        {"APP_ENV": "production", "DB_ECHO": True},
+        {"APP_ENV": "production", "DATABASE_URL": "sqlite:///./prod.db"},
+        {"DATABASE_URL": "mysql+pymysql://user:pass@localhost/db"},
+        {"DATABASE_URL": "not-a-valid-db-url"},
+        {"DB_POOL_SIZE": 0},
+        {"DB_POOL_TIMEOUT": 0},
     ],
 )
 def test_settings_rejects_invalid_configuration(kwargs: dict[str, object]) -> None:
@@ -114,3 +125,27 @@ def test_structured_logger_redacts_secrets_and_medical_payloads() -> None:
 
     sanitized = sanitize_log_mapping({"api_key": "abc", "nested": {"cookie": "xyz"}, "safe": 42})
     assert sanitized == {"api_key": "[REDACTED]", "nested": {"cookie": "[REDACTED]"}, "safe": 42}
+
+
+def test_database_url_normalization_and_credential_masking() -> None:
+    """PostgreSQL URLs normalize to psycopg3 and passwords are always masked in logs/diagnostics."""
+    cfg = Settings(
+        _env_file=None,
+        APP_ENV="staging",
+        DATABASE_URL="postgresql://alice:SuperSecret99@db.example.internal:5432/diaprevent",
+    )
+    assert cfg.DATABASE_URL is not None
+    assert cfg.DATABASE_URL.startswith("postgresql+psycopg://")
+    masked = mask_database_url(cfg.DATABASE_URL)
+    assert masked is not None
+    assert "SuperSecret99" not in masked
+    assert "***" in masked
+
+    blank_cfg = Settings(_env_file=None, DATABASE_URL="   ")
+    assert blank_cfg.DATABASE_URL is None
+
+    from app.core.logging import redact_sensitive_text
+
+    scrubbed = redact_sensitive_text("Failed on postgresql+psycopg://alice:SuperSecret99@db.example.internal:5432/diaprevent")
+    assert "SuperSecret99" not in scrubbed
+    assert "[REDACTED]" in scrubbed

@@ -1,4 +1,4 @@
-"""Health probe response schemas for Phase 5.1 foundation."""
+"""Health probe response schemas for Phase 5.2 backend foundation."""
 
 from __future__ import annotations
 
@@ -19,14 +19,14 @@ class LivenessResponse(BaseModel):
 class IntegrationReadinessState(BaseModel):
     """Explicit readiness state of backend dependencies."""
 
-    database: Literal["not_configured"]
+    database: Literal["not_configured", "available", "unavailable"]
     ml_inference: Literal["not_configured"]
 
 
 class ReadinessResponse(BaseModel):
-    """Initialization readiness response returned by `/health/ready`."""
+    """Initialization and dependency readiness response returned by `/health/ready`."""
 
-    status: Literal["initialized"]
+    status: Literal["initialized", "unavailable"]
     app_initialized: bool
     service: str
     version: str

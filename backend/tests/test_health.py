@@ -44,6 +44,47 @@ def test_app_lifespan_and_root_health_endpoints() -> None:
     assert app.state.initialized is False
 
 
+def test_readiness_with_configured_available_and_unavailable_database(tmp_path) -> None:
+    """`/health/ready` reports `available` on live SQLite and `503 unavailable` when DB cannot connect."""
+    from pathlib import Path
+    from alembic import command
+    from alembic.config import Config
+
+    db_file = Path(tmp_path) / "ready_test.db"
+    db_url = f"sqlite:///{db_file.as_posix()}"
+    alembic_cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    alembic_cfg.set_main_option("sqlalchemy.url", db_url)
+    command.upgrade(alembic_cfg, "head")
+
+    ok_app = create_app(Settings(_env_file=None, APP_ENV="test", DATABASE_URL=db_url))
+    with TestClient(ok_app) as client:
+        assert client.get("/health/live").status_code == 200
+        ready = client.get("/health/ready")
+        assert ready.status_code == 200
+        assert ready.json()["status"] == "initialized"
+        assert ready.json()["integrations"] == {
+            "database": "available",
+            "ml_inference": "not_configured",
+        }
+
+    bad_path = Path(tmp_path) / "missing_dir" / "unreachable.db"
+    bad_url = f"sqlite:///{bad_path.as_posix()}"
+    bad_app = create_app(Settings(_env_file=None, APP_ENV="test", DATABASE_URL=bad_url))
+    with TestClient(bad_app) as client:
+        # Liveness must stay 200 even if database is unreachable
+        assert client.get("/health/live").status_code == 200
+        unready = client.get("/health/ready")
+        assert unready.status_code == 503
+        body = unready.json()
+        assert body["status"] == "unavailable"
+        assert body["integrations"] == {
+            "database": "unavailable",
+            "ml_inference": "not_configured",
+        }
+        assert "missing_dir" not in unready.text
+        assert "sqlite" not in unready.text
+
+
 def test_api_v1_prefix_routing_configuration() -> None:
     """Versioned router mounts cleanly under custom `API_V1_PREFIX` without hardcoding `/api/v1`."""
     cfg = Settings(_env_file=None, APP_ENV="test", API_V1_PREFIX="/api/v2")
