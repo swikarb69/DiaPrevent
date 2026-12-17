@@ -1,0 +1,1 @@
+"""DiaPrevent FastAPI backend package."""

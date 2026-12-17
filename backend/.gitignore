@@ -1,0 +1,2 @@
+# Allow tracking the placeholder template despite root .env.* rule
+!.env.example

@@ -1,0 +1,138 @@
+"""API foundation tests covering startup lifespan, health probes, CORS, prefixing, and errors."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter
+from fastapi.testclient import TestClient
+
+from app.core.config import Settings
+from app.core.exceptions import AppError
+from app.main import create_app
+
+
+def test_app_lifespan_and_root_health_endpoints() -> None:
+    """Lifespan initializes state cleanly and `/health/live` and `/health/ready` respond honestly."""
+    cfg = Settings(_env_file=None, APP_ENV="test")
+    app = create_app(settings=cfg)
+
+    with TestClient(app) as client:
+        assert app.state.initialized is True
+
+        live_resp = client.get("/health/live")
+        assert live_resp.status_code == 200
+        assert live_resp.json() == {
+            "status": "alive",
+            "service": "DiaPrevent API",
+            "version": "0.1.0",
+            "environment": "test",
+        }
+        assert live_resp.headers["X-Request-ID"].startswith("req_")
+
+        ready_resp = client.get("/health/ready")
+        assert ready_resp.status_code == 200
+        assert ready_resp.json() == {
+            "status": "initialized",
+            "app_initialized": True,
+            "service": "DiaPrevent API",
+            "version": "0.1.0",
+            "integrations": {
+                "database": "not_configured",
+                "ml_inference": "not_configured",
+            },
+        }
+
+    assert app.state.initialized is False
+
+
+def test_api_v1_prefix_routing_configuration() -> None:
+    """Versioned router mounts cleanly under custom `API_V1_PREFIX` without hardcoding `/api/v1`."""
+    cfg = Settings(_env_file=None, APP_ENV="test", API_V1_PREFIX="/api/v2")
+    app = create_app(settings=cfg)
+
+    with TestClient(app) as client:
+        v2_live = client.get("/api/v2/health/live")
+        assert v2_live.status_code == 200
+        assert v2_live.json()["status"] == "alive"
+
+        v1_live = client.get("/api/v1/health/live")
+        assert v1_live.status_code == 404
+        err = v1_live.json()["error"]
+        assert err["code"] == "NOT_FOUND"
+        assert err["request_id"].startswith("req_")
+
+
+def test_cors_allows_configured_origin_and_blocks_unknown_origin() -> None:
+    """Configured frontend origin receives CORS headers while unapproved origins are not echoed."""
+    cfg = Settings(
+        _env_file=None,
+        APP_ENV="test",
+        CORS_ALLOWED_ORIGINS=["http://localhost:5173"],
+    )
+    app = create_app(settings=cfg)
+
+    with TestClient(app) as client:
+        allowed_resp = client.get(
+            "/health/live",
+            headers={"Origin": "http://localhost:5173"},
+        )
+        assert allowed_resp.status_code == 200
+        assert allowed_resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+        blocked_resp = client.get(
+            "/health/live",
+            headers={"Origin": "https://evil.example.com"},
+        )
+        assert blocked_resp.status_code == 200
+        assert "access-control-allow-origin" not in blocked_resp.headers
+
+
+def test_centralized_error_envelope_consistency() -> None:
+    """Custom AppError, validation errors, and unhandled 500s return sanitized standard JSON."""
+    cfg = Settings(_env_file=None, APP_ENV="test")
+    app = create_app(settings=cfg)
+
+    probe_router = APIRouter()
+
+    @probe_router.get("/_test/app-error")
+    async def _raise_app_error() -> None:
+        raise AppError(
+            status_code=403,
+            code="SAMPLE_FORBIDDEN",
+            message="Restricted sample route.",
+            details={"reason": "policy"},
+        )
+
+    @probe_router.get("/_test/validation/{item_id}")
+    async def _validate_item(item_id: int) -> dict[str, int]:
+        return {"item_id": item_id}
+
+    @probe_router.get("/_test/crash")
+    async def _crash() -> None:
+        raise RuntimeError("sensitive internal detail must not leak")
+
+    app.include_router(probe_router)
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        r_app = client.get("/_test/app-error", headers={"X-Request-ID": "req_custom_01"})
+        assert r_app.status_code == 403
+        assert r_app.json() == {
+            "error": {
+                "code": "SAMPLE_FORBIDDEN",
+                "message": "Restricted sample route.",
+                "details": {"reason": "policy"},
+                "request_id": "req_custom_01",
+            }
+        }
+
+        r_val = client.get("/_test/validation/not-an-int")
+        assert r_val.status_code == 422
+        val_body = r_val.json()["error"]
+        assert val_body["code"] == "VALIDATION_ERROR"
+        assert isinstance(val_body["details"], list) and len(val_body["details"]) == 1
+
+        r_500 = client.get("/_test/crash")
+        assert r_500.status_code == 500
+        err_500 = r_500.json()["error"]
+        assert err_500["code"] == "INTERNAL_SERVER_ERROR"
+        assert err_500["details"] is None
+        assert "sensitive internal detail" not in r_500.text
