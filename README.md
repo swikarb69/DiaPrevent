@@ -19,6 +19,8 @@ DiaPrevent/
 ├── data/
 │   ├── raw/                             # Local raw CSV storage (ignored by Git)
 │   └── processed/                       # Future processed datasets (ignored by Git)
+├── docs/
+│   └── architecture/                    # Phase 4 product, system, DB, API, security & ML design docs
 ├── notebooks/
 │   └── 01_dataset_exploration.ipynb     # Phase 1 exploratory data analysis notebook
 ├── src/
@@ -140,6 +142,18 @@ python -m src.evaluation.calibration
 python -m src.evaluation.explainability
 python -m pytest -v
 ```
+
+## Phase 4: Product Architecture & Technical Design (Pre-Implementation)
+
+Architecture specifications bridging Phases 1–3 research into the proposed DiaPrevent web platform live under [`docs/architecture/`](docs/architecture/product_requirements.md):
+
+- [`product_requirements.md`](docs/architecture/product_requirements.md) — Eligibility pathways (`18+` affirmed non-diabetic/non-prediabetic assessment vs. `< 18` / `'unsure'` / prediabetes / diagnosed pathways), MVP/Secondary/Future scope.
+- [`system_architecture.md`](docs/architecture/system_architecture.md) — Modular FastAPI + React/TS/Vite + PostgreSQL/SQLite stack & sequence diagrams.
+- [`database_design.md`](docs/architecture/database_design.md) — Normalized `15`-table relational schema (`10` MVP + `5` Secondary) & ER diagram.
+- [`api_design.md`](docs/architecture/api_design.md) — REST `/api/v1` endpoint contracts & error schema.
+- [`security_privacy_and_medical_safety.md`](docs/architecture/security_privacy_and_medical_safety.md) — Argon2id, token rotation, threat model, upload & LLM guardrails.
+- [`ml_integration_design.md`](docs/architecture/ml_integration_design.md) — `XGBoost Primary C` integration, `21`-feature contract, operating points & single-row SHAP rules.
+- [`implementation_roadmap.md`](docs/architecture/implementation_roadmap.md) — Phased MVP milestones, testing strategy & resolved `U1`–`U5` decisions.
 
 ## Attribution & Licensing
 
