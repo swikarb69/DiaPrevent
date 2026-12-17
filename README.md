@@ -25,7 +25,17 @@ DiaPrevent/
 │   └── data/
 │       └── acquire_dataset.py           # Reproducible UCI dataset download script
 ├── reports/
-│   └── dataset_profile.md               # Verified dataset profile and research limitations
+│   ├── dataset_profile.md               # Verified dataset profile and research limitations
+│   ├── phase2_research_protocol.md      # Phase 2 Dual-Control splitting & preprocessing protocol
+│   ├── phase2_preprocessing_report.md   # Phase 2 preprocessing & split verification report
+│   ├── phase3_modeling_protocol.md      # Phase 3 pre-registered modeling & statistical protocol
+│   ├── phase3_logistic_regression_report.md
+│   ├── phase3_random_forest_report.md
+│   ├── phase3_xgboost_report.md
+│   ├── phase3_model_comparison_report.md
+│   ├── phase3_calibration_report.md
+│   ├── phase3_explainability_report.md
+│   └── phase3_final_experimental_report.md  # Consolidated Phase 1–3 research report
 ├── requirements.txt
 ├── .gitignore
 └── README.md
@@ -110,10 +120,26 @@ python -m src.data.prepare_datasets
 pytest -v
 ```
 
-## Phase 3: Modeling Research Protocol
+## Phase 3: Modeling, Statistical Testing, Calibration & Explainability (Complete)
 
-- **Protocol:** See `reports/phase3_modeling_protocol.md` (no models trained yet; Step 1 protocol definition only).
-- **Planned Model Families:** Logistic Regression, Random Forest, and XGBoost evaluated primarily by PR-AUC with validation-only threshold selection (`tau_F1`, `tau_screen`) and paired statistical testing across the locked primary test split.
+- **Consolidated Final Research Report:** [`reports/phase3_final_experimental_report.md`](reports/phase3_final_experimental_report.md)
+- **Research Objective:** Evaluates whether combining `5` lifestyle indicators (`L`) with `12` health indicators (`H`) improves cross-sectional `Diabetes_binary` classification (`0` = no diabetes; `1` = prediabetes or diabetes) beyond demographic adjustment (`D`, `4` features) or using either group independently.
+- **Completed Stages (Steps 1–7):**
+  - **Modeling Protocol & Baselines:** [`reports/phase3_modeling_protocol.md`](reports/phase3_modeling_protocol.md), [`reports/phase3_logistic_regression_report.md`](reports/phase3_logistic_regression_report.md), [`reports/phase3_random_forest_report.md`](reports/phase3_random_forest_report.md), [`reports/phase3_xgboost_report.md`](reports/phase3_xgboost_report.md) (`57` total runs across `10` primary, `6` own-signature sensitivity, and `3` deduplicated tracks × `3` model families; `XGBoost C` achieved test `PR-AUC = 0.4383` vs. `0.1397` base rate).
+  - **Statistical Comparison:** [`reports/phase3_model_comparison_report.md`](reports/phase3_model_comparison_report.md) (`B = 1,000` stratified paired bootstrap, Holm–Bonferroni $m = 24$, and paired McNemar tests on `n = 37,867` identical primary test rows).
+  - **Calibration & SHAP Explainability:** [`reports/phase3_calibration_report.md`](reports/phase3_calibration_report.md) and [`reports/phase3_explainability_report.md`](reports/phase3_explainability_report.md) (unweighted `XGBoost C` native `Brier = 0.0966`, prior-odds shift audit on cost-weighted winners, and interventional SHAP confirming `GenHlth`, `Age`, `BMI`, `HighBP`, and `HighChol` dominance).
+- **Methodological Limitations:** Findings reflect cross-sectional, self-reported U.S. adult (`18+`) BRFSS 2014 survey associations (`Diabetes_binary = 1` combines prediabetes and diabetes) and do **not** establish causality, future diabetes onset, pediatric applicability, or clinical diagnostic validity.
+- **Reproduce Phase 3 Pipeline** (saves artifacts under `artifacts/phase3/`, ignored by Git):
+
+```powershell
+python -m src.models.logistic_regression
+python -m src.models.random_forest
+python -m src.models.xgboost
+python -m src.evaluation.model_comparison
+python -m src.evaluation.calibration
+python -m src.evaluation.explainability
+python -m pytest -v
+```
 
 ## Attribution & Licensing
 
