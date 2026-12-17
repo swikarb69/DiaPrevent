@@ -13,6 +13,12 @@ from app.core.exceptions import AppError
 from app.core.security import TokenValidationError, decode_access_token
 from app.db.models.auth import User, UserProfile
 from app.db.session import get_db
+from app.schemas.auth import PathwayLiteral
+from app.services.consent_service import get_latest_consents_map
+from app.services.eligibility_service import (
+    require_coach_eligibility,
+    require_research_ml_eligibility,
+)
 
 
 @dataclass(frozen=True)
@@ -101,3 +107,38 @@ def get_optional_authenticated_user(
     raw_token = _extract_bearer_token(auth_header)
     settings = _resolve_settings(request)
     return _resolve_user_from_token(raw_token, db=db, settings=settings)
+
+
+@dataclass(frozen=True)
+class CoachAuthorizedUser:
+    """Authenticated user authorized for AI Health Coach interaction with resolved pathway."""
+
+    user: User
+    profile: UserProfile
+    token_jti: uuid.UUID
+    pathway: PathwayLiteral
+
+
+def get_eligible_assessment_user(
+    current: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AuthenticatedUser:
+    """Enforce the authoritative adult non-diagnosed + required consent gate for ML endpoints."""
+    latest_consents = get_latest_consents_map(db, user_id=current.user.id)
+    require_research_ml_eligibility(profile=current.profile, latest_consents=latest_consents)
+    return current
+
+
+def get_coach_authorized_user(
+    current: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CoachAuthorizedUser:
+    """Enforce active privacy_policy and ai_coach_disclaimer consent for Coach endpoints."""
+    latest_consents = get_latest_consents_map(db, user_id=current.user.id)
+    pathway = require_coach_eligibility(profile=current.profile, latest_consents=latest_consents)
+    return CoachAuthorizedUser(
+        user=current.user,
+        profile=current.profile,
+        token_jti=current.token_jti,
+        pathway=pathway,
+    )
