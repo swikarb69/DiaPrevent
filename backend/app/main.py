@@ -16,7 +16,9 @@ from app.api.routes.health import router as health_router
 from app.core.config import Settings, get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, reset_request_id, set_request_id
+from app.core.rate_limit import InMemoryRateLimiter
 from app.db.session import DatabaseManager
+from app.services.password_reset_service import build_email_sink
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -57,6 +59,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.state.settings = resolved_settings
     application.state.db = db_manager
+    application.state.rate_limiter = InMemoryRateLimiter()
+    application.state.email_sink = build_email_sink(resolved_settings)
     application.state.initialized = True
 
     application.add_middleware(

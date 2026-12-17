@@ -43,6 +43,7 @@ def test_settings_loads_isolated_env_and_comma_cors(monkeypatch: pytest.MonkeyPa
             "API_V1_PREFIX=/api/v2/",
             "PORT=9001",
             "LOG_LEVEL=debug",
+            "JWT_SECRET_KEY=" + ("S" * 40),
             "CORS_ALLOWED_ORIGINS=https://app.example.edu, http://localhost:3000/",
         ]),
         encoding="utf-8",
@@ -132,6 +133,7 @@ def test_database_url_normalization_and_credential_masking() -> None:
     cfg = Settings(
         _env_file=None,
         APP_ENV="staging",
+        JWT_SECRET_KEY="S" * 40,
         DATABASE_URL="postgresql://alice:SuperSecret99@db.example.internal:5432/diaprevent",
     )
     assert cfg.DATABASE_URL is not None

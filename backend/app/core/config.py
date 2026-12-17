@@ -3,16 +3,27 @@
 from __future__ import annotations
 
 import json
+import secrets
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 
 VALID_APP_ENVS = ("development", "test", "staging", "production")
 VALID_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 SUPPORTED_DB_BACKENDS = frozenset({"sqlite", "postgresql"})
+WEAK_JWT_PLACEHOLDERS = frozenset({
+    "secret",
+    "changeme",
+    "change_me",
+    "change-me",
+    "placeholder",
+    "your-secret-here",
+    "dev-secret",
+    "test-secret",
+})
 
 
 def mask_database_url(database_url: str | None) -> str | None:
@@ -52,7 +63,22 @@ class Settings(BaseSettings):
     DB_POOL_TIMEOUT: int = Field(default=30, ge=1, le=120)
     DB_ECHO: bool = False
 
-    @field_validator("APP_NAME", "APP_VERSION", "HOST", mode="before")
+    # Authentication & Token Lifecycle Settings
+    JWT_SECRET_KEY: SecretStr | None = None
+    JWT_ALGORITHM: Literal["HS256"] = "HS256"
+    JWT_ISSUER: str = Field(default="diaprevent-api", min_length=1, max_length=120)
+    JWT_AUDIENCE: str = Field(default="diaprevent-client", min_length=1, max_length=120)
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=15, ge=1, le=60)
+    REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, ge=1, le=30)
+    PASSWORD_RESET_EXPIRE_MINUTES: int = Field(default=15, ge=5, le=60)
+    REFRESH_COOKIE_NAME: str = Field(default="diaprevent_refresh_token", min_length=1, max_length=64)
+    COOKIE_SECURE: bool | None = None
+    AUTH_LOGIN_RATE_LIMIT_PER_MINUTE: int = Field(default=5, ge=1, le=1000)
+    AUTH_RESET_RATE_LIMIT_PER_MINUTE: int = Field(default=5, ge=1, le=1000)
+    AUTH_REGISTER_RATE_LIMIT_PER_MINUTE: int = Field(default=10, ge=1, le=1000)
+    AUTH_REFRESH_RATE_LIMIT_PER_MINUTE: int = Field(default=20, ge=1, le=1000)
+
+    @field_validator("APP_NAME", "APP_VERSION", "HOST", "JWT_ISSUER", "JWT_AUDIENCE", "REFRESH_COOKIE_NAME", mode="before")
     @classmethod
     def _strip_non_empty(cls, value: object) -> str:
         if not isinstance(value, str):
@@ -155,8 +181,31 @@ class Settings(BaseSettings):
             parsed = parsed.set(drivername="postgresql+psycopg")
         return parsed.render_as_string(hide_password=False)
 
+    @field_validator("JWT_SECRET_KEY", mode="before")
+    @classmethod
+    def _validate_jwt_secret(cls, value: object) -> SecretStr | None:
+        if value is None:
+            return None
+        raw = value.get_secret_value() if isinstance(value, SecretStr) else value
+        if not isinstance(raw, str):
+            raise ValueError("JWT_SECRET_KEY must be a string.")
+        stripped = raw.strip()
+        if not stripped:
+            return None
+        if stripped.lower() in WEAK_JWT_PLACEHOLDERS:
+            raise ValueError("JWT_SECRET_KEY cannot use a placeholder or weak value.")
+        if len(stripped) < 32:
+            raise ValueError("JWT_SECRET_KEY must be at least 32 characters long.")
+        return SecretStr(stripped)
+
     @model_validator(mode="after")
     def _enforce_environment_safety(self) -> Settings:
+        if self.APP_ENV in ("staging", "production"):
+            if self.JWT_SECRET_KEY is None:
+                raise ValueError("JWT_SECRET_KEY must be explicitly configured in staging/production.")
+            if self.COOKIE_SECURE is False:
+                raise ValueError("COOKIE_SECURE cannot be disabled in staging/production.")
+
         if self.APP_ENV == "production":
             if self.DEBUG:
                 raise ValueError("DEBUG cannot be enabled when APP_ENV='production'.")
@@ -166,6 +215,14 @@ class Settings(BaseSettings):
                 raise ValueError("Wildcard '*' CORS origin is disallowed when APP_ENV='production'.")
             if self.DATABASE_URL and make_url(self.DATABASE_URL).get_backend_name() == "sqlite":
                 raise ValueError("SQLite DATABASE_URL is disallowed when APP_ENV='production'.")
+
+        if self.JWT_SECRET_KEY is None:
+            # Generate an ephemeral CSPRNG signing key in memory for dev/test when unset.
+            self.JWT_SECRET_KEY = SecretStr(secrets.token_urlsafe(48))
+
+        if self.COOKIE_SECURE is None:
+            self.COOKIE_SECURE = self.APP_ENV in ("staging", "production")
+
         return self
 
 

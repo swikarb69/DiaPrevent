@@ -39,7 +39,7 @@ def create_db_engine(
     if backend == "sqlite":
         engine_kwargs: dict[str, Any] = {
             "echo": echo,
-            "connect_args": {"check_same_thread": False},
+            "connect_args": {"check_same_thread": False, "timeout": 15.0},
         }
         if parsed.database in (None, "", ":memory:"):
             engine_kwargs["poolclass"] = StaticPool
