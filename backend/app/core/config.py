@@ -83,6 +83,14 @@ class Settings(BaseSettings):
     REQUIRE_MODEL_SHA256_VERIFICATION: bool = True
     ASSESSMENT_RATE_LIMIT_PER_HOUR: int = Field(default=20, ge=1, le=1000)
 
+    # AI Health Coach LLM Provider Settings (`U1`)
+    LLM_PROVIDER: Literal["none", "openai", "gemini", "ollama"] = "none"
+    LLM_API_KEY: SecretStr | None = None
+    LLM_MODEL: str | None = None
+    LLM_BASE_URL: str | None = None
+    LLM_TIMEOUT_SECONDS: float = Field(default=15.0, ge=1.0, le=60.0)
+    COACH_RATE_LIMIT_PER_HOUR: int = Field(default=30, ge=1, le=1000)
+
     @field_validator("APP_NAME", "APP_VERSION", "HOST", "JWT_ISSUER", "JWT_AUDIENCE", "REFRESH_COOKIE_NAME", mode="before")
     @classmethod
     def _strip_non_empty(cls, value: object) -> str:
@@ -162,15 +170,38 @@ class Settings(BaseSettings):
             validated.append(cleaned)
         return validated
 
-    @field_validator("MODEL_BUNDLE_DIR", mode="before")
+    @field_validator("MODEL_BUNDLE_DIR", "LLM_MODEL", "LLM_BASE_URL", mode="before")
     @classmethod
-    def _clean_model_bundle_dir(cls, value: object) -> str | None:
+    def _clean_optional_str(cls, value: object) -> str | None:
         if value is None:
             return None
         if not isinstance(value, str):
-            raise ValueError("MODEL_BUNDLE_DIR must be a directory path string.")
+            raise ValueError("Optional configuration string value must be a string.")
         cleaned = value.strip()
         return cleaned if cleaned else None
+
+    @field_validator("LLM_PROVIDER", mode="before")
+    @classmethod
+    def _normalize_llm_provider(cls, value: object) -> str:
+        if value is None:
+            return "none"
+        if not isinstance(value, str):
+            raise ValueError("LLM_PROVIDER must be a string.")
+        normalized = value.strip().lower() or "none"
+        if normalized not in ("none", "openai", "gemini", "ollama"):
+            raise ValueError(f"Unsupported LLM_PROVIDER '{value}'.")
+        return normalized
+
+    @field_validator("LLM_API_KEY", mode="before")
+    @classmethod
+    def _clean_llm_api_key(cls, value: object) -> SecretStr | None:
+        if value is None:
+            return None
+        raw = value.get_secret_value() if isinstance(value, SecretStr) else value
+        if not isinstance(raw, str):
+            raise ValueError("LLM_API_KEY must be a string.")
+        stripped = raw.strip()
+        return SecretStr(stripped) if stripped else None
 
     @field_validator("DATABASE_URL", mode="before")
     @classmethod

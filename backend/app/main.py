@@ -18,6 +18,7 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, reset_request_id, set_request_id
 from app.core.rate_limit import InMemoryRateLimiter
 from app.db.session import DatabaseManager
+from app.services.llm_client import build_llm_client
 from app.services.ml_service import MLInferenceService
 from app.services.password_reset_service import build_email_sink
 
@@ -28,6 +29,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app_logger = configure_logging(resolved_settings.LOG_LEVEL)
     db_manager = DatabaseManager(resolved_settings) if resolved_settings.DATABASE_URL else None
     ml_service = MLInferenceService.from_settings(resolved_settings)
+    llm_client = build_llm_client(resolved_settings)
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
@@ -44,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "database_configured": db_manager is not None,
                 "database_backend": db_manager.backend_name if db_manager is not None else None,
                 "ml_inference_state": ml_service.readiness_state,
+                "llm_provider": llm_client.provider_name,
             },
         )
         yield
@@ -63,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.settings = resolved_settings
     application.state.db = db_manager
     application.state.ml_service = ml_service
+    application.state.llm_client = llm_client
     application.state.rate_limiter = InMemoryRateLimiter()
     application.state.email_sink = build_email_sink(resolved_settings)
     application.state.initialized = True

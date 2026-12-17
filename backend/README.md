@@ -1,9 +1,9 @@
-# DiaPrevent Backend (Phase 5.5 Validated Research ML Engine)
+# DiaPrevent Backend (Phase 5.6 Safe AI Health Coach)
 
-Modular FastAPI application with SQLAlchemy 2.0 + Alembic database foundation, Argon2id/JWT authentication, profile/consent lifecycle, server-side cohort eligibility gating, and SHA-256-verified **XGBoost Primary C** experimental assessment & SHAP explainability for **DiaPrevent**, implemented under [system_architecture.md](../docs/architecture/system_architecture.md), [database_design.md](../docs/architecture/database_design.md), [api_design.md](../docs/architecture/api_design.md), [security_privacy_and_medical_safety.md](../docs/architecture/security_privacy_and_medical_safety.md), and [ml_integration_design.md](../docs/architecture/ml_integration_design.md).
+Modular FastAPI application with SQLAlchemy 2.0 + Alembic database foundation, Argon2id/JWT authentication, profile/consent lifecycle, server-side cohort eligibility gating, SHA-256-verified **XGBoost Primary C** assessment & SHAP explainability, and retrieval-augmented **AI Health Coach** with pre/post medical safety guardrails for **DiaPrevent**, implemented under [system_architecture.md](../docs/architecture/system_architecture.md), [database_design.md](../docs/architecture/database_design.md), [api_design.md](../docs/architecture/api_design.md), [security_privacy_and_medical_safety.md](../docs/architecture/security_privacy_and_medical_safety.md), and [ml_integration_design.md](../docs/architecture/ml_integration_design.md).
 
-> **Phase 5.5 Scope Notice:**
-> Implements `XGBoost Primary C` inference (`tau_screen=0.16`, `tau_f1=0.23`), strict `21`-feature validation, interventional log-odds SHAP drivers, qualified categorical tier outputs (never exposing raw `predicted_probability`), assessment history, and `GET /api/v1/dashboard/summary`. AI Health Coach endpoints, production SMTP delivery, and the `5` secondary database tables (`medical_reports`, `extracted_report_values`, `health_measurements`, `activity_logs`, `lifestyle_logs`) follow in later phases.
+> **Phase 5.6 Scope Notice:**
+> Implements all Core MVP backend capabilities (`/health`, `/auth`, `/profile`, `/privacy`, `/assessments`, `/dashboard`, `/coach`). Production SMTP delivery and the `5` secondary database tables (`medical_reports`, `extracted_report_values`, `health_measurements`, `activity_logs`, `lifestyle_logs`) remain intentionally deferred outside Core First MVP scope.
 
 ---
 
@@ -21,7 +21,7 @@ backend/
 │   ├── main.py                            # FastAPI factory, lifespan DB/rate-limiter/email-sink setup
 │   ├── api/
 │   │   ├── __init__.py
-│   │   ├── router.py                      # Versioned API v1 router (/health, /auth, /profile, /privacy, /assessments, /dashboard)
+│   │   ├── router.py                      # Versioned API v1 router (/health, /auth, /profile, /privacy, /assessments, /dashboard, /coach)
 │   │   ├── dependencies/
 │   │   │   ├── __init__.py
 │   │   │   └── auth.py                    # Bearer JWT, ML eligibility, and AI Coach consent dependencies
@@ -29,6 +29,7 @@ backend/
 │   │       ├── __init__.py
 │   │       ├── assessments.py             # /api/v1/assessments/* schema, submit, list, detail endpoints
 │   │       ├── auth.py                    # /api/v1/auth/* endpoints
+│   │       ├── coach.py                   # /api/v1/coach/conversations/* endpoints
 │   │       ├── dashboard.py               # /api/v1/dashboard/summary endpoint
 │   │       ├── health.py                  # /health/live and /health/ready endpoints
 │   │       ├── privacy.py                 # /api/v1/privacy/* consent, export & deletion endpoints
@@ -54,6 +55,7 @@ backend/
 │   │   ├── __init__.py
 │   │   ├── assessments.py                 # 21-feature schema, validation, qualified result & dashboard schemas
 │   │   ├── auth.py                        # Registration, login, consent, and reset schemas
+│   │   ├── coach.py                       # Conversation, message, and citation schemas
 │   │   ├── errors.py
 │   │   ├── health.py
 │   │   ├── privacy.py                     # Consent ledger, export, and account deletion schemas
@@ -63,17 +65,23 @@ backend/
 │       ├── assessment_service.py          # Assessment persistence, history, ownership, dashboard summary
 │       ├── audit_service.py               # Sanitized audit_events persistence
 │       ├── auth_service.py                # Registration, login, pathway resolution
+│       ├── coach_safety.py                # Pre-LLM red-flag detector, post-LLM verifier, PII minimization
+│       ├── coach_service.py               # AI Health Coach orchestration & persistence
 │       ├── consent_service.py             # Append-only versioned consent tracking
 │       ├── eligibility_service.py         # Server-side cohort + consent gating
+│       ├── llm_client.py                  # Configurable OpenAI/Gemini/Ollama abstraction (fail-closed)
 │       ├── ml_service.py                  # SHA-256 verified XGBoost Primary C + interventional SHAP
 │       ├── password_reset_service.py      # Reset tokens + DevEmailSink / DeferredProductionEmailSink
 │       ├── profile_service.py             # Profile management, JSON export, account deletion
+│       ├── rag_service.py                 # Static CDC/NIDDK/ADA/WHO corpus & deterministic retriever
 │       └── token_service.py               # Refresh rotation, reuse detection, logout
 ├── tests/
 │   ├── __init__.py
 │   ├── conftest.py
 │   ├── test_assessments_api.py
 │   ├── test_auth_api.py
+│   ├── test_coach_api.py
+│   ├── test_coach_safety.py
 │   ├── test_config.py
 │   ├── test_db_foundation.py
 │   ├── test_eligibility.py
@@ -121,6 +129,14 @@ backend/
 - `POST /api/v1/assessments` (`201 Created`): Enforces `get_eligible_assessment_user` (`18+`, `diabetes_care_status == 'none'`, active consents), validates all `21` integer features (`422` on bool/float/range violation), runs `MLInferenceService`, computes interventional log-odds SHAP drivers, and returns a qualified categorical operating-point tier without exposing raw probabilities.
 - `GET /api/v1/assessments` & `GET /api/v1/assessments/{assessment_id}` (`200 OK` / `404`): Owner-scoped paginated assessment history and full detail view.
 - `GET /api/v1/dashboard/summary` (`200 OK`): Returns resolved pathway, eligibility flags, assessment count, latest categorical tier (or `null` empty state), and pathway-aligned educational notices.
+
+---
+
+## Safe AI Health Coach (`/api/v1/coach`)
+
+- `POST /api/v1/coach/conversations` (`201 Created`): Requires active `privacy_policy` + `ai_coach_disclaimer` consents (`403 MISSING_COACH_CONSENT`), validates optional `assessment_id` ownership (`404 ASSESSMENT_NOT_FOUND`), and records the user's resolved `pathway_mode`.
+- `GET /api/v1/coach/conversations` & `GET /api/v1/coach/conversations/{conv_id}/messages` (`200 OK` / `404`): Owner-scoped thread list and ordered message log with citations and safety flags.
+- `POST /api/v1/coach/conversations/{conv_id}/messages` (`200 OK` / `403` / `422` / `429` / `503`): Runs deterministic pre-LLM emergency detection, retrieves grounded CDC/NIDDK/ADA/WHO documents, strips PII/raw probabilities before calling `LLMClient`, verifies assistant output against diagnosis/dosing/probability policies, and fails closed with `503 LLM_UNAVAILABLE` if no LLM provider is configured.
 
 ---
 
