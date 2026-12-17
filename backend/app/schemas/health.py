@@ -20,7 +20,7 @@ class IntegrationReadinessState(BaseModel):
     """Explicit readiness state of backend dependencies."""
 
     database: Literal["not_configured", "available", "unavailable"]
-    ml_inference: Literal["not_configured"]
+    ml_inference: Literal["not_configured", "available", "unavailable"]
 
 
 class ReadinessResponse(BaseModel):

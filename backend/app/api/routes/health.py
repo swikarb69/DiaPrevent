@@ -41,51 +41,39 @@ async def get_liveness(request: Request) -> LivenessResponse:
     "/ready",
     response_model=ReadinessResponse,
     responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ReadinessResponse}},
-    summary="Application initialization and database readiness probe",
+    summary="Application initialization, database, and ML bundle readiness probe",
 )
 async def get_readiness(request: Request) -> JSONResponse:
-    """Report application initialization and real database connectivity status."""
+    """Report application initialization, database connectivity, and verified ML bundle readiness."""
     settings = _resolve_settings(request)
     db_manager = getattr(request.app.state, "db", None)
+    ml_service = getattr(request.app.state, "ml_service", None)
 
     if not isinstance(db_manager, DatabaseManager):
-        payload = ReadinessResponse(
-            status="initialized",
-            app_initialized=bool(getattr(request.app.state, "initialized", True)),
-            service=settings.APP_NAME,
-            version=settings.APP_VERSION,
-            integrations=IntegrationReadinessState(
-                database="not_configured",
-                ml_inference="not_configured",
-            ),
+        db_state = "not_configured"
+    elif db_manager.check_connectivity():
+        db_state = "available"
+    else:
+        logger.warning(
+            "Database readiness check failed",
+            extra={"database_backend": db_manager.backend_name},
         )
-        return JSONResponse(status_code=status.HTTP_200_OK, content=payload.model_dump())
+        db_state = "unavailable"
 
-    if db_manager.check_connectivity():
-        payload = ReadinessResponse(
-            status="initialized",
-            app_initialized=bool(getattr(request.app.state, "initialized", True)),
-            service=settings.APP_NAME,
-            version=settings.APP_VERSION,
-            integrations=IntegrationReadinessState(
-                database="available",
-                ml_inference="not_configured",
-            ),
-        )
-        return JSONResponse(status_code=status.HTTP_200_OK, content=payload.model_dump())
+    ml_state = ml_service.readiness_state if ml_service is not None else "not_configured"
+    is_available = db_state != "unavailable" and ml_state != "unavailable"
 
-    logger.warning(
-        "Database readiness check failed",
-        extra={"database_backend": db_manager.backend_name},
-    )
     payload = ReadinessResponse(
-        status="unavailable",
+        status="initialized" if is_available else "unavailable",
         app_initialized=bool(getattr(request.app.state, "initialized", True)),
         service=settings.APP_NAME,
         version=settings.APP_VERSION,
         integrations=IntegrationReadinessState(
-            database="unavailable",
-            ml_inference="not_configured",
+            database=db_state,
+            ml_inference=ml_state,
         ),
     )
-    return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=payload.model_dump())
+    return JSONResponse(
+        status_code=status.HTTP_200_OK if is_available else status.HTTP_503_SERVICE_UNAVAILABLE,
+        content=payload.model_dump(),
+    )

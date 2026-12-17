@@ -78,6 +78,11 @@ class Settings(BaseSettings):
     AUTH_REGISTER_RATE_LIMIT_PER_MINUTE: int = Field(default=10, ge=1, le=1000)
     AUTH_REFRESH_RATE_LIMIT_PER_MINUTE: int = Field(default=20, ge=1, le=1000)
 
+    # Research ML Inference Bundle Settings
+    MODEL_BUNDLE_DIR: str | None = None
+    REQUIRE_MODEL_SHA256_VERIFICATION: bool = True
+    ASSESSMENT_RATE_LIMIT_PER_HOUR: int = Field(default=20, ge=1, le=1000)
+
     @field_validator("APP_NAME", "APP_VERSION", "HOST", "JWT_ISSUER", "JWT_AUDIENCE", "REFRESH_COOKIE_NAME", mode="before")
     @classmethod
     def _strip_non_empty(cls, value: object) -> str:
@@ -156,6 +161,16 @@ class Settings(BaseSettings):
                 raise ValueError(f"Invalid CORS origin '{origin}': must start with http:// or https://.")
             validated.append(cleaned)
         return validated
+
+    @field_validator("MODEL_BUNDLE_DIR", mode="before")
+    @classmethod
+    def _clean_model_bundle_dir(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("MODEL_BUNDLE_DIR must be a directory path string.")
+        cleaned = value.strip()
+        return cleaned if cleaned else None
 
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
