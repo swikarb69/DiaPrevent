@@ -18,3 +18,7 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers",
         "postgresql: requires DIAPREVENT_TEST_POSTGRES_URL pointing to a disposable PostgreSQL database",
     )
+    config.addinivalue_line(
+        "markers",
+        "external_ai: requires DIAPREVENT_LIVE_LLM_TEST=1 and configured LLM_PROVIDER/LLM_API_KEY",
+    )
