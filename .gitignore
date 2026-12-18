@@ -28,6 +28,8 @@ artifacts/
 # Environment variables, credentials, and secrets
 .env
 .env.*
+!backend/.env.example
+!frontend/.env.example
 *.pem
 *.key
 *credentials*.json
@@ -44,6 +46,9 @@ desktop.ini
 *.log
 *.tmp
 *.bak
+# Frontend dependencies & test caches
+node_modules/
+frontend/coverage/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/

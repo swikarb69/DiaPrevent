@@ -155,6 +155,32 @@ Architecture specifications bridging Phases 1–3 research into the proposed Dia
 - [`ml_integration_design.md`](docs/architecture/ml_integration_design.md) — `XGBoost Primary C` integration, `21`-feature contract, operating points & single-row SHAP rules.
 - [`implementation_roadmap.md`](docs/architecture/implementation_roadmap.md) — Phased MVP milestones, testing strategy & resolved `U1`–`U5` decisions.
 
+## Phase 5: Core MVP Application (`backend/` & `frontend/`)
+
+- **Backend (`backend/`):** Modular FastAPI + SQLAlchemy 2.0 + Alembic foundation (`10` MVP tables) with Argon2id/JWT auth, `HttpOnly` refresh rotation, append-only consent ledger, server-side cohort eligibility gate (`18+` & `diabetes_care_status == 'none'` + consents vs. `<18` / `'unsure'` / `'prediabetes'` / `'diagnosed_*'` pathways), SHA-256-verified `XGBoost Primary C` assessment & interventional SHAP (`scripts/bootstrap_model_bundle.py`), JSON privacy export, password-verified account deletion, and safe retrieval-augmented AI Health Coach (`backend/README.md`).
+- **Frontend (`frontend/`):** React 18 + TypeScript + Vite + Tailwind CSS SPA holding access tokens strictly in memory, enforcing unchecked explicit consents, rendering qualified operating-point bands (never raw probabilities) with SHAP factor charts, grounded CDC/NIDDK/ADA/WHO citations, emergency triage notices, and privacy export/deletion (`frontend/README.md`).
+- **Local Full-Stack Launch & Verification:**
+
+```powershell
+# 1. Bootstrap SHA-256-verified ML runtime bundle into artifacts/bundle/
+.\.venv\Scripts\python.exe scripts/bootstrap_model_bundle.py
+
+# 2. Apply migrations & launch backend API (with backend/.env configured)
+cd backend
+..\.venv\Scripts\python.exe -m alembic upgrade head
+..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+# 3. Launch frontend dev server
+cd ..\frontend
+npm install
+npm run dev
+
+# 4. Run full automated test suites
+.\.venv\Scripts\python.exe -m pytest -v
+npm --prefix frontend test
+npm --prefix frontend run build
+```
+
 ## Attribution & Licensing
 
 - **Repository Attribution:** CDC Diabetes Health Indicators, UCI Machine Learning Repository (Dataset ID `891`, DOI `10.24432/C53919`), derived from CDC BRFSS 2014 survey data (`https://www.cdc.gov/brfss/annual_data/annual_2014.html`).
