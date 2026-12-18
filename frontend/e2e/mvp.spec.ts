@@ -1,0 +1,206 @@
+import { expect, test } from "@playwright/test";
+
+const PASSWORD = "StrongPassphrase!2026";
+
+function uniqueEmail(prefix: string, projectName: string): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}.${projectName}.${Date.now()}.${rand}@example.edu`;
+}
+
+test.describe("DiaPrevent Real Browser MVP E2E", () => {
+  test("full eligible adult lifecycle: auth, consents, BMI assessment, SHAP, refresh, coach, settings, delete", async ({
+    page,
+  }, testInfo) => {
+    const email = uniqueEmail("adult", testInfo.project.name);
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    // 1. Protected route redirects unauthenticated user to /auth
+    await page.goto("/dashboard");
+    await expect(page).toHaveURL(/\/auth$/);
+
+    // Verify no horizontal overflow on Auth view
+    const overflowAuth = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(overflowAuth).toBe(false);
+
+    // Verify invalid login shows accessible alert cleanly
+    await page.getByLabel("Email Address").fill("nobody@example.edu");
+    await page.getByLabel("Password").fill("WrongPassword!999");
+    const signInFormButtons = page.getByRole("button", { name: /^Sign In$/i });
+    await signInFormButtons.last().click();
+    await expect(page.getByRole("alert")).toBeVisible();
+
+    // 2. Registration onboarding: zero pre-checked consents
+    await page.getByRole("button", { name: /Create Account/i }).click();
+    const checkboxes = page.getByRole("checkbox");
+    expect(await checkboxes.count()).toBe(3);
+    for (let i = 0; i < 3; i += 1) {
+      await expect(checkboxes.nth(i)).not.toBeChecked();
+    }
+
+    await page.getByLabel("Email Address").fill(email);
+    await page.getByLabel(/Display Name/i).fill("E2E Browser User");
+    await page.getByLabel(/Password \(12–128 characters\)/i).fill(PASSWORD);
+    // Accept only Privacy Policy initially
+    await checkboxes.nth(0).check();
+    await page.getByRole("button", { name: /^Create Account$/i }).last().click();
+
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByText(/Welcome, E2E Browser User/i)).toBeVisible();
+
+    // 3. Browser storage audit: access token stays strictly out of localStorage & sessionStorage
+    const storageCounts = await page.evaluate(() => ({
+      local: window.localStorage.length,
+      session: window.sessionStorage.length,
+    }));
+    expect(storageCounts).toEqual({ local: 0, session: 0 });
+
+    // Empty dashboard state shows 0 assessments cleanly
+    await expect(page.getByText(/No assessment completed yet/i)).toBeVisible();
+
+    // 4. Reload restores session via HttpOnly refresh cookie cleanly
+    await page.reload();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByText(/Welcome, E2E Browser User/i)).toBeVisible();
+
+    // Verify expired/cleared session cookie redirects safely back to /auth on reload, then re-authenticate
+    await page.context().clearCookies();
+    await page.reload();
+    await expect(page).toHaveURL(/\/auth$/);
+    await page.getByLabel("Email Address").fill(email);
+    await page.getByLabel("Password").fill(PASSWORD);
+    await page.getByRole("button", { name: /^Sign In$/i }).last().click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+
+    // 5. Navigate to Assessment Wizard -> blocked until Research ML Disclaimer is accepted
+    await page.goto("/assessment/new");
+    await expect(page.getByText(/Research ML Consent Required/i)).toBeVisible();
+    await page.getByRole("button", { name: /Accept Research ML Disclaimer/i }).click();
+
+    // Form unlocks: test Imperial & Metric BMI calculation + keyboard focus + validation
+    await expect(page.getByRole("button", { name: /Imperial \(ft\/in \/ lbs\)/i })).toBeVisible();
+    await page.getByRole("button", { name: /Imperial \(ft\/in \/ lbs\)/i }).click();
+    await page.getByLabel("Weight (lbs)").fill("200");
+    await page.getByRole("button", { name: /Compute Rounded BMI/i }).click();
+    await expect(page.getByRole("button", { name: /Compute Rounded BMI \(31\)/i })).toBeVisible();
+
+    await page.getByRole("button", { name: /Metric \(cm \/ kg\)/i }).click();
+    await page.getByLabel("Height (cm)").fill("172");
+    await page.getByLabel("Weight (kg)").fill("84");
+    await page.getByRole("button", { name: /Compute Rounded BMI/i }).click();
+    await expect(page.getByRole("button", { name: /Compute Rounded BMI \(28\)/i })).toBeVisible();
+
+    // Check keyboard navigation advances focus cleanly
+    await page.getByLabel("Height (cm)").focus();
+    await page.keyboard.press("Tab");
+    const activeId = await page.evaluate(() => document.activeElement?.id ?? "");
+    expect(activeId).toBe("bmi-weight-kg");
+
+    // Submit real 21-item assessment to verified XGBoost Primary C backend
+    await page.getByRole("button", { name: /Submit Experimental Assessment/i }).click();
+    await expect(page).toHaveURL(/\/assessments\/[0-9a-f-]+$/);
+    await expect(page.getByText(/Meets Research|Below Research/i).first()).toBeVisible();
+    await expect(page.getByText(/Top Local Survey Feature Contributions \(SHAP\)/i)).toBeVisible();
+    await expect(page.getByText(/Below operating point|does not rule out prediabetes/i).first()).toBeVisible();
+
+    // Ensure U3 compliance: never render predicted_probability in visible DOM
+    const bodyText = await page.locator("body").innerText();
+    expect(bodyText).not.toContain("predicted_probability");
+
+    // Reload saved assessment detail page -> persists from PostgreSQL/SQLite backend
+    await page.reload();
+    await expect(page.getByText(/Saved Survey Input Snapshot/i)).toBeVisible();
+
+    // Dashboard now reflects 1 completed assessment
+    await page.goto("/dashboard");
+    await expect(page.getByText(/Recent Assessment History/i)).toBeVisible();
+
+    // 6. AI Coach: explicit consent prompt -> emergency triage -> fail-closed 503 when LLM_PROVIDER=none
+    await page.goto("/coach");
+    await expect(page.getByText(/AI Coach Consent Required/i)).toBeVisible();
+    await page.getByRole("button", { name: /Accept AI Coach Disclaimer/i }).click();
+    await page.getByRole("button", { name: /New Conversation/i }).click();
+
+    await page.getByLabel("Educational health question").fill("I have sudden chest pain and shortness of breath.");
+    await page.getByRole("button", { name: /^Send$/i }).click();
+    await expect(page.getByText(/Urgent Safety Guidance Triggered/i)).toBeVisible();
+    await expect(page.getByRole("link", { name: /WHO Diabetes Key Facts/i })).toBeVisible();
+
+    // Normal question hits unconfigured LLM -> graceful 503 alert banner
+    await page.getByLabel("Educational health question").fill("What exercises support healthy blood sugar?");
+    await page.getByRole("button", { name: /^Send$/i }).click();
+    await expect(page.getByRole("alert")).toContainText(/not configured|unavailable/i);
+
+    // 7. Settings: profile update + consent revocation blocks assessment + JSON export + account deletion
+    await page.goto("/settings");
+    const overflowSettings = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(overflowSettings).toBe(false);
+
+    await page.getByLabel("Display Name").fill("Updated Browser User");
+    await page.getByRole("button", { name: /^Save Profile$/i }).click();
+    await expect(page.getByText(/Profile and pathway settings updated/i)).toBeVisible();
+
+    // Revoke research_ml_disclaimer (2nd consent block)
+    await page.getByRole("button", { name: /^Revoke$/i }).nth(1).click();
+    await expect(page.getByText(/Recorded research_ml_disclaimer: Revoked/i)).toBeVisible();
+
+    await page.goto("/assessment/new");
+    await expect(page.getByText(/Research ML Consent Required/i)).toBeVisible();
+
+    // Privacy export triggers downloadable JSON file
+    await page.goto("/settings");
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: /Download Privacy Export/i }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe("diaprevent-data-export.json");
+
+    // Delete disposable account -> returns to /auth and credentials are permanently removed
+    await page.getByLabel(/Current Password Confirmation/i).fill(PASSWORD);
+    await page.getByRole("button", { name: /Permanently Delete Account/i }).click();
+    await expect(page).toHaveURL(/\/auth$/);
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("enforces ineligible pathways in UI for under-18, unsure, prediabetes, and diagnosed cohorts", async ({
+    page,
+  }, testInfo) => {
+    const cohorts: Array<{ isAdult: boolean; status: string; expectedBanner: RegExp }> = [
+      { isAdult: false, status: "none", expectedBanner: /Youth & Guardian Educational Pathway \(Adult ML Disabled\)/i },
+      { isAdult: true, status: "unsure", expectedBanner: /Status Clarification Pathway \(Experimental Screening Disabled\)/i },
+      { isAdult: true, status: "prediabetes", expectedBanner: /Known Prediabetes Support Pathway \(Experimental Screening Disabled\)/i },
+      { isAdult: true, status: "diagnosed_type2", expectedBanner: /Diagnosed Care Support Pathway \(Experimental Screening Disabled\)/i },
+    ];
+
+    for (const cohort of cohorts) {
+      const email = uniqueEmail(`cohort_${cohort.status}`, testInfo.project.name);
+      await page.goto("/auth");
+      await page.getByRole("button", { name: /Create Account/i }).click();
+      await page.getByLabel("Email Address").fill(email);
+      await page.getByLabel(/Password \(12–128 characters\)/i).fill(PASSWORD);
+      if (!cohort.isAdult) {
+        await page.getByLabel(/I am under 18/i).check();
+      }
+      await page.getByLabel("Current Diabetes Care Status").selectOption(cohort.status);
+      const checkboxes = page.getByRole("checkbox");
+      await checkboxes.nth(0).check();
+      await checkboxes.nth(1).check();
+      await page.getByRole("button", { name: /^Create Account$/i }).last().click();
+
+      await expect(page).toHaveURL(/\/dashboard$/);
+      await expect(page.getByText(cohort.expectedBanner)).toBeVisible();
+      await expect(page.getByRole("link", { name: /New 21-Item Research Assessment/i })).toHaveCount(0);
+
+      await page.goto("/assessment/new");
+      await expect(page.getByText(cohort.expectedBanner)).toBeVisible();
+      await expect(page.getByRole("button", { name: /Submit Experimental Assessment/i })).toHaveCount(0);
+
+      await page.getByRole("button", { name: /Sign Out/i }).click();
+      await expect(page).toHaveURL(/\/auth$/);
+    }
+  });
+});

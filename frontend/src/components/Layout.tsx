@@ -81,6 +81,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <NavLink
                 key={to}
                 to={to}
+                aria-label={label}
+                title={label}
                 className={({ isActive }) =>
                   `inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-medium transition ${
                     isActive
@@ -96,6 +98,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={handleLogout}
+              aria-label="Sign Out"
               className="ml-1 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
               title={profile?.email ?? "Sign out"}
             >

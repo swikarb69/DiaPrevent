@@ -49,6 +49,9 @@ desktop.ini
 # Frontend dependencies & test caches
 node_modules/
 frontend/coverage/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
 *.tsbuildinfo
 .pytest_cache/
 .mypy_cache/
