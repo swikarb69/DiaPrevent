@@ -91,12 +91,16 @@ def test_postgresql_16_full_mvp_workflows_types_and_concurrency() -> None:
         app = create_app(cfg)
 
         with TestClient(app) as client:
-            # 1. PostgreSQL-native schema & column types verification
+            # 1. PostgreSQL-native schema, column types, indexes, and foreign-key verification
             inspector = inspect(app.state.db.engine)
             assert set(MVP_TABLE_NAMES).issubset(set(inspector.get_table_names()))
             assess_cols = {c["name"]: str(c["type"]).upper() for c in inspector.get_columns("assessments")}
             assert "JSONB" in assess_cols["inputs_json"]
             assert "UUID" in assess_cols["id"]
+            assess_fks = inspector.get_foreign_keys("assessments")
+            assert any(fk.get("referred_table") == "users" for fk in assess_fks)
+            assess_indexes = inspector.get_indexes("assessments")
+            assert len(assess_indexes) >= 1
 
             # 2. Readiness probe reports available DB
             ready = client.get("/health/ready")
@@ -198,6 +202,9 @@ def test_postgresql_16_full_mvp_workflows_types_and_concurrency() -> None:
                 )
                 assert assess.status_code == 201
                 assessment_id = assess.json()["assessment_id"]
+                fetched = client.get(f"/api/v1/assessments/{assessment_id}", headers=headers)
+                assert fetched.status_code == 200
+                assert fetched.json()["assessment_id"] == assessment_id
                 with app.state.db.session() as session:
                     saved = session.execute(
                         select(AssessmentResult).where(
@@ -220,6 +227,42 @@ def test_postgresql_16_full_mvp_workflows_types_and_concurrency() -> None:
             )
             assert emerg.status_code == 200
             assert emerg.json()["message"]["emergency_triggered"] is True
+
+            # 6b. Owner-scoped authorization blocks a second PostgreSQL user from reading assessment or coach data
+            other_reg = client.post(
+                "/api/v1/auth/register",
+                json={
+                    "email": "other-pg@example.edu",
+                    "password": "StrongPassphrase!2026",
+                    "is_adult_attested": True,
+                    "diabetes_care_status": "none",
+                    "consents": [
+                        {"consent_type": "privacy_policy", "policy_version": "2026.1", "accepted": True}
+                    ],
+                },
+            )
+            assert other_reg.status_code == 201
+            other_headers = {"Authorization": f"Bearer {other_reg.json()['access_token']}"}
+            if assessment_id is not None:
+                assert (
+                    client.get(f"/api/v1/assessments/{assessment_id}", headers=other_headers).status_code
+                    == 404
+                )
+            assert (
+                client.get(
+                    f"/api/v1/coach/conversations/{conv.json()['id']}", headers=other_headers
+                ).status_code
+                == 404
+            )
+            assert (
+                client.request(
+                    "DELETE",
+                    "/api/v1/privacy/account",
+                    headers=other_headers,
+                    json={"password": "StrongPassphrase!2026"},
+                ).status_code
+                == 204
+            )
 
             # 7. Transaction rollback integrity check on CHECK constraint violation
             with app.state.db.session() as session:
@@ -250,7 +293,7 @@ def test_postgresql_16_full_mvp_workflows_types_and_concurrency() -> None:
                     .scalars()
                     .all()
                 )
-                assert len(del_events) == 1
-                assert del_events[0].user_id is None
+                assert len(del_events) == 2
+                assert all(evt.user_id is None for evt in del_events)
     finally:
         _clean_public_schema(db_url)
