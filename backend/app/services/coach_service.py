@@ -46,7 +46,7 @@ def _conversation_to_out(conv: CoachConversation) -> CoachConversationOut:
     return CoachConversationOut(
         id=conv.id,
         assessment_id=conv.assessment_id,
-        pathway_mode=conv.pathway_mode,  # type: ignore[arg-type]
+        pathway_mode=conv.pathway_mode,
         title=conv.title,
         created_at=_as_utc(conv.created_at),
         updated_at=_as_utc(conv.updated_at),
@@ -66,7 +66,7 @@ def _message_to_out(msg: CoachMessage) -> CoachMessageOut:
     ]
     return CoachMessageOut(
         id=msg.id,
-        role=msg.role,  # type: ignore[arg-type]
+        role=msg.role,
         content=msg.content,
         citations=citations,
         emergency_triggered=msg.emergency_triggered,
@@ -241,8 +241,7 @@ def send_coach_message(
         )
 
     conv = db.execute(
-        select(CoachConversation)
-        .where(
+        select(CoachConversation).where(
             CoachConversation.id == conversation_id,
             CoachConversation.user_id == user_id,
         )

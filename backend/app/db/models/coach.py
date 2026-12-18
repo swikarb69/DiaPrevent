@@ -54,9 +54,7 @@ class CoachConversation(Base):
         server_default=func.now(),
     )
 
-    __table_args__ = (
-        Index("ix_coach_conversations_user_id_updated_at", "user_id", desc(updated_at)),
-    )
+    __table_args__ = (Index("ix_coach_conversations_user_id_updated_at", "user_id", desc(updated_at)),)
 
     user: Mapped[User] = relationship(back_populates="coach_conversations")
     assessment: Mapped[Assessment | None] = relationship(back_populates="coach_conversations")
@@ -85,9 +83,7 @@ class CoachMessage(Base):
     emergency_triggered: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
-    guardrail_flags_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONVariant, nullable=True
-    )
+    guardrail_flags_json: Mapped[dict[str, Any] | None] = mapped_column(JSONVariant, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now, server_default=func.now()
     )

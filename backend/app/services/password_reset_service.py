@@ -7,10 +7,11 @@ import threading
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Protocol
+from typing import Any, Protocol, cast
 
 from fastapi import status
 from sqlalchemy import func, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -110,9 +111,7 @@ def request_password_reset(
 ) -> str:
     """Generate a hashed single-use 256-bit reset token without revealing account existence."""
     normalized_email = normalize_email(email)
-    user = db.execute(
-        select(User).where(func.lower(User.email) == normalized_email)
-    ).scalar_one_or_none()
+    user = db.execute(select(User).where(func.lower(User.email) == normalized_email)).scalar_one_or_none()
 
     if user is None or not user.is_active:
         record_audit_event(
@@ -182,11 +181,7 @@ def confirm_password_reset(
         select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash)
     ).scalar_one_or_none()
 
-    if (
-        reset_row is None
-        or reset_row.used_at is not None
-        or _as_utc(reset_row.expires_at) <= now
-    ):
+    if reset_row is None or reset_row.used_at is not None or _as_utc(reset_row.expires_at) <= now:
         record_audit_event(
             db,
             event_type="password_reset_failed",
@@ -228,7 +223,7 @@ def confirm_password_reset(
         .values(used_at=now)
         .execution_options(synchronize_session=False)
     )
-    res = db.execute(consume_stmt)
+    res = cast(CursorResult[Any], db.execute(consume_stmt))
     if int(res.rowcount or 0) != 1:
         db.rollback()
         raise AppError(

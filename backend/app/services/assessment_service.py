@@ -358,7 +358,7 @@ def build_dashboard_summary(
 
     return DashboardSummaryOut(
         pathway=decision.pathway,
-        diabetes_care_status=profile.diabetes_care_status,  # type: ignore[arg-type]
+        diabetes_care_status=profile.diabetes_care_status,
         is_adult=profile.is_adult,
         onboarding_complete=has_active_consent(latest_consents, "privacy_policy"),
         eligible_for_research_ml=decision.eligible_for_research_ml,

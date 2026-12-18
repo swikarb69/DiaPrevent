@@ -82,7 +82,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @application.middleware("http")
     async def _request_context_middleware(request: Request, call_next) -> Response:
         incoming_id = request.headers.get("X-Request-ID", "").strip()
-        req_id = incoming_id[:64] if incoming_id and incoming_id.replace("-", "").replace("_", "").isalnum() else f"req_{uuid.uuid4().hex[:12]}"
+        req_id = (
+            incoming_id[:64]
+            if incoming_id and incoming_id.replace("-", "").replace("_", "").isalnum()
+            else f"req_{uuid.uuid4().hex[:12]}"
+        )
         request.state.request_id = req_id
         token = set_request_id(req_id)
         started = time.perf_counter()

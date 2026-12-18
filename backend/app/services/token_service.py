@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Any, cast
 
 from fastapi import status
 from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -81,7 +83,7 @@ def revoke_token_family(
         .values(revoked_at=ts)
         .execution_options(synchronize_session=False)
     )
-    result = db.execute(stmt)
+    result = cast(CursorResult[Any], db.execute(stmt))
     return int(result.rowcount or 0)
 
 
@@ -102,7 +104,7 @@ def revoke_all_user_sessions(
         .values(revoked_at=ts)
         .execution_options(synchronize_session=False)
     )
-    result = db.execute(stmt)
+    result = cast(CursorResult[Any], db.execute(stmt))
     return int(result.rowcount or 0)
 
 
@@ -207,7 +209,7 @@ def rotate_refresh_session(
         .values(revoked_at=now)
         .execution_options(synchronize_session=False)
     )
-    res = db.execute(atomic_revoke)
+    res = cast(CursorResult[Any], db.execute(atomic_revoke))
     if int(res.rowcount or 0) != 1:
         revoke_token_family(db, token_family_id=session_row.token_family_id, revoked_at=now)
         record_audit_event(

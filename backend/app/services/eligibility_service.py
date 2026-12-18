@@ -66,21 +66,15 @@ def evaluate_user_eligibility(
         is_adult=profile.is_adult,
         diabetes_care_status=profile.diabetes_care_status,
     )
-    missing_ml_consents = tuple(
-        c for c in REQUIRED_ML_CONSENTS if not has_active_consent(latest_consents, c)
-    )
-    eligible_for_ai_coach = all(
-        has_active_consent(latest_consents, c) for c in REQUIRED_COACH_CONSENTS
-    )
+    missing_ml_consents = tuple(c for c in REQUIRED_ML_CONSENTS if not has_active_consent(latest_consents, c))
+    eligible_for_ai_coach = all(has_active_consent(latest_consents, c) for c in REQUIRED_COACH_CONSENTS)
 
     block_code: str | None = None
     block_message: str | None = None
 
     if not profile.is_adult:
         block_code = "PEDIATRIC_ASSESSMENT_BLOCKED"
-        block_message = (
-            "The experimental adult BRFSS assessment is unavailable for users under 18."
-        )
+        block_message = "The experimental adult BRFSS assessment is unavailable for users under 18."
     elif profile.diabetes_care_status == "unsure":
         block_code = "CARE_STATUS_CLARIFICATION_REQUIRED"
         block_message = (
@@ -89,14 +83,10 @@ def evaluate_user_eligibility(
         )
     elif profile.diabetes_care_status == "prediabetes":
         block_code = "KNOWN_PREDIABETES_PATHWAY"
-        block_message = (
-            "The experimental BRFSS model is disabled for users with known prediabetes."
-        )
+        block_message = "The experimental BRFSS model is disabled for users with known prediabetes."
     elif profile.diabetes_care_status.startswith("diagnosed_"):
         block_code = "DIAGNOSED_USER_PATHWAY"
-        block_message = (
-            "The experimental BRFSS model is disabled for users with diagnosed diabetes."
-        )
+        block_message = "The experimental BRFSS model is disabled for users with diagnosed diabetes."
     elif missing_ml_consents:
         block_code = "MISSING_REQUIRED_CONSENT"
         block_message = (

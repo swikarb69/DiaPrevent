@@ -14,16 +14,18 @@ from sqlalchemy.engine import URL, make_url
 VALID_APP_ENVS = ("development", "test", "staging", "production")
 VALID_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 SUPPORTED_DB_BACKENDS = frozenset({"sqlite", "postgresql"})
-WEAK_JWT_PLACEHOLDERS = frozenset({
-    "secret",
-    "changeme",
-    "change_me",
-    "change-me",
-    "placeholder",
-    "your-secret-here",
-    "dev-secret",
-    "test-secret",
-})
+WEAK_JWT_PLACEHOLDERS = frozenset(
+    {
+        "secret",
+        "changeme",
+        "change_me",
+        "change-me",
+        "placeholder",
+        "your-secret-here",
+        "dev-secret",
+        "test-secret",
+    }
+)
 
 
 def mask_database_url(database_url: str | None) -> str | None:
@@ -91,7 +93,9 @@ class Settings(BaseSettings):
     LLM_TIMEOUT_SECONDS: float = Field(default=15.0, ge=1.0, le=60.0)
     COACH_RATE_LIMIT_PER_HOUR: int = Field(default=30, ge=1, le=1000)
 
-    @field_validator("APP_NAME", "APP_VERSION", "HOST", "JWT_ISSUER", "JWT_AUDIENCE", "REFRESH_COOKIE_NAME", mode="before")
+    @field_validator(
+        "APP_NAME", "APP_VERSION", "HOST", "JWT_ISSUER", "JWT_AUDIENCE", "REFRESH_COOKIE_NAME", mode="before"
+    )
     @classmethod
     def _strip_non_empty(cls, value: object) -> str:
         if not isinstance(value, str):
@@ -220,9 +224,7 @@ class Settings(BaseSettings):
 
         backend = parsed.get_backend_name()
         if backend not in SUPPORTED_DB_BACKENDS:
-            raise ValueError(
-                f"Unsupported DATABASE_URL backend '{backend}'; expected sqlite or postgresql."
-            )
+            raise ValueError(f"Unsupported DATABASE_URL backend '{backend}'; expected sqlite or postgresql.")
         if backend == "postgresql" and parsed.drivername in {"postgresql", "postgres"}:
             parsed = parsed.set(drivername="postgresql+psycopg")
         return parsed.render_as_string(hide_password=False)

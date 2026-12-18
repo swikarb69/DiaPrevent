@@ -416,18 +416,24 @@ export function AuthPage() {
             <div className="space-y-6">
               <form onSubmit={handleResetRequest} className="space-y-3">
                 <h2 className="text-sm font-semibold text-slate-800">1. Request Password Reset Token</h2>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-                  placeholder="Account email"
-                />
+                <div>
+                  <label htmlFor="reset-email" className="block text-sm font-medium text-slate-700">
+                    Account Email
+                  </label>
+                  <input
+                    id="reset-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                    placeholder="Account email"
+                  />
+                </div>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900"
+                  className="inline-flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
                 >
                   <KeyRound className="h-4 w-4" />
                   Send Reset Request
@@ -436,31 +442,52 @@ export function AuthPage() {
 
               <form onSubmit={handleResetConfirm} className="space-y-3 border-t border-slate-200 pt-5">
                 <h2 className="text-sm font-semibold text-slate-800">2. Confirm Reset Token</h2>
-                <input
-                  type="text"
-                  required
-                  value={resetToken}
-                  onChange={(e) => setResetToken(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-                  placeholder="Paste single-use reset token"
-                />
-                <input
-                  type="password"
-                  required
-                  minLength={12}
-                  maxLength={128}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-                  placeholder="New password (12-128 chars)"
-                />
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
-                >
-                  Update Password
-                </button>
+                <div>
+                  <label htmlFor="reset-token" className="block text-sm font-medium text-slate-700">
+                    Single-Use Reset Token
+                  </label>
+                  <input
+                    id="reset-token"
+                    type="text"
+                    required
+                    value={resetToken}
+                    onChange={(e) => setResetToken(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                    placeholder="Paste single-use reset token"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="reset-new-password" className="block text-sm font-medium text-slate-700">
+                    New Password (12–128 characters)
+                  </label>
+                  <input
+                    id="reset-new-password"
+                    type="password"
+                    required
+                    minLength={12}
+                    maxLength={128}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                    placeholder="New password (12-128 chars)"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+                  >
+                    Update Password
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode("login")}
+                    className="text-sm font-semibold text-brand-700 hover:underline"
+                  >
+                    Back to Sign In
+                  </button>
+                </div>
               </form>
             </div>
           )}

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import urlsplit
+
 from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.orm import Session
 
@@ -71,18 +73,38 @@ def _clear_refresh_cookie(response: Response, *, settings: Settings) -> None:
 
 
 def _verify_cookie_csrf_origin(request: Request, *, settings: Settings) -> None:
-    """Enforce Origin allowlist when browser sends an Origin header on cookie-authenticated endpoints."""
-    origin = request.headers.get("Origin")
-    if not origin:
-        return
-    cleaned = origin.strip().rstrip("/")
+    """Enforce Origin/Referer allowlist when supplied on cookie-authenticated endpoints."""
     allowed = set(settings.CORS_ALLOWED_ORIGINS)
-    if "*" not in allowed and cleaned not in allowed:
-        raise AppError(
-            status_code=status.HTTP_403_FORBIDDEN,
-            code="CSRF_ORIGIN_MISMATCH",
-            message="Cross-origin cookie request is not permitted.",
-        )
+    if "*" in allowed:
+        return
+
+    origin = request.headers.get("Origin")
+    if origin:
+        cleaned = origin.strip().rstrip("/")
+        if cleaned not in allowed:
+            raise AppError(
+                status_code=status.HTTP_403_FORBIDDEN,
+                code="CSRF_ORIGIN_MISMATCH",
+                message="Cross-origin cookie request is not permitted.",
+            )
+        return
+
+    referer = request.headers.get("Referer")
+    if referer:
+        parts = urlsplit(referer.strip())
+        if not parts.scheme or not parts.netloc:
+            raise AppError(
+                status_code=status.HTTP_403_FORBIDDEN,
+                code="CSRF_ORIGIN_MISMATCH",
+                message="Malformed Referer header on cookie-authenticated request.",
+            )
+        referer_origin = f"{parts.scheme}://{parts.netloc}"
+        if referer_origin not in allowed:
+            raise AppError(
+                status_code=status.HTTP_403_FORBIDDEN,
+                code="CSRF_ORIGIN_MISMATCH",
+                message="Cross-origin cookie request is not permitted.",
+            )
 
 
 @router.post(

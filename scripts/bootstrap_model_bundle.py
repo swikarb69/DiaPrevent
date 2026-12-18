@@ -77,7 +77,9 @@ def build_bundle(
         bg_path = output_dir / "shap_background_100.npz"
         if bg_path.is_file():
             bg_sha = compute_sha256(bg_path)
-            expected_bg_sha = str(manifest.get("files", {}).get("shap_background_100.npz", {}).get("sha256", "")).upper()
+            expected_bg_sha = str(
+                manifest.get("files", {}).get("shap_background_100.npz", {}).get("sha256", "")
+            ).upper()
             if expected_bg_sha and bg_sha != expected_bg_sha:
                 raise ValueError(
                     f"SHA-256 mismatch for shap_background_100.npz: expected {expected_bg_sha}, got {bg_sha}"
@@ -154,9 +156,7 @@ def build_bundle(
             },
         },
     }
-    (output_dir / "bundle_manifest.json").write_text(
-        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
-    )
+    (output_dir / "bundle_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
 
 

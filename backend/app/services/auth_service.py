@@ -46,7 +46,7 @@ def build_user_summary(user: User, profile: UserProfile) -> UserSummaryOut:
         id=user.id,
         email=user.email,
         is_adult=profile.is_adult,
-        diabetes_care_status=profile.diabetes_care_status,  # type: ignore[arg-type]
+        diabetes_care_status=profile.diabetes_care_status,
         pathway=pathway,
     )
 
@@ -149,7 +149,11 @@ def register_user(
             resource_type="user",
             resource_id=str(user.id),
             ip_hash=ip_hash,
-            metadata={"pathway": resolve_user_pathway(is_adult=profile.is_adult, diabetes_care_status=profile.diabetes_care_status)},
+            metadata={
+                "pathway": resolve_user_pathway(
+                    is_adult=profile.is_adult, diabetes_care_status=profile.diabetes_care_status
+                )
+            },
         )
         record_audit_event(
             db,
@@ -190,9 +194,7 @@ def login_user(
 ) -> tuple[AuthResponse, str]:
     """Verify credentials safely with constant-work dummy verification and generic failures."""
     normalized_email = normalize_email(str(payload.email))
-    user = db.execute(
-        select(User).where(func.lower(User.email) == normalized_email)
-    ).scalar_one_or_none()
+    user = db.execute(select(User).where(func.lower(User.email) == normalized_email)).scalar_one_or_none()
 
     if user is None:
         # Equalize Argon2id work to prevent account existence timing leaks.

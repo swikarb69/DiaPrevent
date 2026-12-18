@@ -59,8 +59,8 @@ def get_latest_consents_map(
     }
     for row in history:
         ctype = row.consent_type
-        if ctype in latest and latest[ctype] is None:  # type: ignore[index]
-            latest[ctype] = row  # type: ignore[index]
+        if ctype in latest and latest[ctype] is None:
+            latest[ctype] = row
     return latest
 
 
@@ -87,7 +87,7 @@ def build_consent_record_out(row: UserConsent) -> ConsentRecordOut:
     """Serialize a consent ORM row into its API representation."""
     return ConsentRecordOut(
         id=row.id,
-        consent_type=row.consent_type,  # type: ignore[arg-type]
+        consent_type=row.consent_type,
         policy_version=row.policy_version,
         accepted=row.accepted,
         recorded_at=_as_utc(row.recorded_at),

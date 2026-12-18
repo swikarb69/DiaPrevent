@@ -7,8 +7,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
-    Boolean,
     CHAR,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -62,9 +62,7 @@ class User(Base):
         server_default=func.now(),
     )
 
-    __table_args__ = (
-        Index("uq_users_email_lower", func.lower(email), unique=True),
-    )
+    __table_args__ = (Index("uq_users_email_lower", func.lower(email), unique=True),)
 
     profile: Mapped[UserProfile | None] = relationship(
         back_populates="user",
@@ -149,9 +147,7 @@ class PasswordResetToken(Base):
         DateTime(timezone=True), nullable=False, default=utc_now, server_default=func.now()
     )
 
-    __table_args__ = (
-        Index("ix_password_reset_tokens_user_id_used_at", "user_id", "used_at"),
-    )
+    __table_args__ = (Index("ix_password_reset_tokens_user_id_used_at", "user_id", "used_at"),)
 
     user: Mapped[User] = relationship(back_populates="password_reset_tokens")
 

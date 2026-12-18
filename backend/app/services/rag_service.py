@@ -29,7 +29,17 @@ STATIC_KNOWLEDGE_CORPUS: tuple[KnowledgeDocument, ...] = (
         source_id="cdc_prediabetes_testing",
         title="CDC Diabetes Testing & Diagnosis Overview",
         url="https://www.cdc.gov/diabetes/diabetes-testing/index.html",
-        topics=("hba1c", "glucose", "testing", "screening", "prediabetes", "diagnosis", "lab", "unsure", "result"),
+        topics=(
+            "hba1c",
+            "glucose",
+            "testing",
+            "screening",
+            "prediabetes",
+            "diagnosis",
+            "lab",
+            "unsure",
+            "result",
+        ),
         pathways=(
             "adult_assessment",
             "status_clarification_educational",
@@ -47,7 +57,17 @@ STATIC_KNOWLEDGE_CORPUS: tuple[KnowledgeDocument, ...] = (
         source_id="cdc_prevent_type2",
         title="CDC Preventing Type 2 Diabetes & Lifestyle Change",
         url="https://www.cdc.gov/diabetes/prevention-type-2/index.html",
-        topics=("prevention", "lifestyle", "weight", "bmi", "exercise", "walking", "diet", "habits", "prediabetes"),
+        topics=(
+            "prevention",
+            "lifestyle",
+            "weight",
+            "bmi",
+            "exercise",
+            "walking",
+            "diet",
+            "habits",
+            "prediabetes",
+        ),
         pathways=("adult_assessment", "prediabetes_support", "status_clarification_educational"),
         snippet=(
             "Evidence-based lifestyle programs focus on gradual, sustainable changes: accumulating at "
@@ -73,7 +93,19 @@ STATIC_KNOWLEDGE_CORPUS: tuple[KnowledgeDocument, ...] = (
         source_id="ada_nutrition_activity",
         title="ADA Nutrition & Physical Activity Standards for Metabolic Health",
         url="https://diabetes.org/health-wellness/fitness",
-        topics=("food", "fruits", "veggies", "vegetables", "nutrition", "meal", "sugar", "fiber", "activity", "exercise", "sitting"),
+        topics=(
+            "food",
+            "fruits",
+            "veggies",
+            "vegetables",
+            "nutrition",
+            "meal",
+            "sugar",
+            "fiber",
+            "activity",
+            "exercise",
+            "sitting",
+        ),
         pathways=(
             "adult_assessment",
             "status_clarification_educational",
@@ -91,7 +123,18 @@ STATIC_KNOWLEDGE_CORPUS: tuple[KnowledgeDocument, ...] = (
         source_id="cdc_blood_pressure_lipids",
         title="CDC Heart Health, Blood Pressure, Cholesterol & Tobacco Guidance",
         url="https://www.cdc.gov/heart-disease/about/index.html",
-        topics=("highbp", "blood", "pressure", "cholesterol", "highchol", "heart", "stroke", "smoker", "smoking", "alcohol"),
+        topics=(
+            "highbp",
+            "blood",
+            "pressure",
+            "cholesterol",
+            "highchol",
+            "heart",
+            "stroke",
+            "smoker",
+            "smoking",
+            "alcohol",
+        ),
         pathways=("adult_assessment", "prediabetes_support", "diagnosed_support"),
         snippet=(
             "High blood pressure, elevated blood cholesterol, and cigarette smoking frequently co-occur "
@@ -104,7 +147,18 @@ STATIC_KNOWLEDGE_CORPUS: tuple[KnowledgeDocument, ...] = (
         source_id="cdc_living_with_diabetes",
         title="CDC Living With Diabetes & Routine Care Standards",
         url="https://www.cdc.gov/diabetes/living-with/index.html",
-        topics=("diagnosed", "type2", "type1", "gestational", "management", "dsmes", "care", "checkup", "medication", "a1c"),
+        topics=(
+            "diagnosed",
+            "type2",
+            "type1",
+            "gestational",
+            "management",
+            "dsmes",
+            "care",
+            "checkup",
+            "medication",
+            "a1c",
+        ),
         pathways=("diagnosed_support",),
         snippet=(
             "People already diagnosed with diabetes benefit from ongoing partnership with their care "
@@ -117,7 +171,18 @@ STATIC_KNOWLEDGE_CORPUS: tuple[KnowledgeDocument, ...] = (
         source_id="cdc_youth_guardian_support",
         title="CDC Healthy Habits for Youth & Families",
         url="https://www.cdc.gov/healthy-weight-growth/about/index.html",
-        topics=("child", "teen", "youth", "adolescent", "pediatric", "guardian", "parent", "family", "school", "under18"),
+        topics=(
+            "child",
+            "teen",
+            "youth",
+            "adolescent",
+            "pediatric",
+            "guardian",
+            "parent",
+            "family",
+            "school",
+            "under18",
+        ),
         pathways=("pediatric_blocked",),
         snippet=(
             "Children and adolescents require pediatric care standards distinct from adult survey models. "
@@ -127,10 +192,39 @@ STATIC_KNOWLEDGE_CORPUS: tuple[KnowledgeDocument, ...] = (
         ),
     ),
     KnowledgeDocument(
+        source_id="cdc_sleep_and_stress",
+        title="CDC Sleep Health & Metabolic Wellness Overview",
+        url="https://www.cdc.gov/sleep/about/index.html",
+        topics=("sleep", "insomnia", "rest", "fatigue", "stress", "circadian", "routine", "habits"),
+        pathways=(
+            "adult_assessment",
+            "status_clarification_educational",
+            "prediabetes_support",
+            "diagnosed_support",
+        ),
+        snippet=(
+            "Consistent, sufficient sleep (typically 7 or more hours per night for most adults) supports "
+            "healthy hormone regulation, insulin sensitivity, and daily energy for physical activity. "
+            "Establishing regular bedtimes, limiting screens late at night, and discussing persistent "
+            "sleep disruption or daytime fatigue with a clinician complements nutrition and exercise habits."
+        ),
+    ),
+    KnowledgeDocument(
         source_id="who_diabetes_fact_sheet",
         title="WHO Diabetes Key Facts & Public Health Prevention",
         url="https://www.who.int/news-room/fact-sheets/detail/diabetes",
-        topics=("who", "diabetes", "overview", "prevention", "tobacco", "diet", "physical", "activity", "emergency", "symptoms"),
+        topics=(
+            "who",
+            "diabetes",
+            "overview",
+            "prevention",
+            "tobacco",
+            "diet",
+            "physical",
+            "activity",
+            "emergency",
+            "symptoms",
+        ),
         pathways=(
             "adult_assessment",
             "status_clarification_educational",
@@ -183,7 +277,4 @@ def retrieve_relevant_documents(
 
 def docs_to_citations(docs: list[KnowledgeDocument]) -> list[CitationOut]:
     """Serialize retrieved KnowledgeDocuments into outward API CitationOut models."""
-    return [
-        CitationOut(source_id=doc.source_id, title=doc.title, url=doc.url)
-        for doc in docs
-    ]
+    return [CitationOut(source_id=doc.source_id, title=doc.title, url=doc.url) for doc in docs]

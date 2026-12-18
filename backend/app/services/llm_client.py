@@ -207,12 +207,9 @@ def build_llm_client(settings: Settings) -> LLMClient:
             base_url=settings.LLM_BASE_URL or "https://api.openai.com/v1",
             timeout_seconds=settings.LLM_TIMEOUT_SECONDS,
         )
-    if provider == "gemini":
-        return GeminiLLMClient(
-            api_key=api_key,
-            model=settings.LLM_MODEL or "gemini-2.5-flash",
-            base_url=settings.LLM_BASE_URL or "https://generativelanguage.googleapis.com/v1beta",
-            timeout_seconds=settings.LLM_TIMEOUT_SECONDS,
-        )
-
-    return UnconfiguredLLMClient()
+    return GeminiLLMClient(
+        api_key=api_key,
+        model=settings.LLM_MODEL or "gemini-2.5-flash",
+        base_url=settings.LLM_BASE_URL or "https://generativelanguage.googleapis.com/v1beta",
+        timeout_seconds=settings.LLM_TIMEOUT_SECONDS,
+    )

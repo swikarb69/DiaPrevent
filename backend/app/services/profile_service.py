@@ -50,9 +50,9 @@ def build_profile_out(db: Session, *, user: User, profile: UserProfile) -> Profi
         email=user.email,
         display_name=profile.display_name,
         is_adult=profile.is_adult,
-        diabetes_care_status=profile.diabetes_care_status,  # type: ignore[arg-type]
+        diabetes_care_status=profile.diabetes_care_status,
         pathway=decision.pathway,
-        preferred_units=profile.preferred_units,  # type: ignore[arg-type]
+        preferred_units=profile.preferred_units,
         age_bracket_default=profile.age_bracket_default,
         sex_default=profile.sex_default,
         onboarding_complete=onboarding_complete,
@@ -254,7 +254,7 @@ def export_user_data(
         profile=ExportProfileOut(
             display_name=profile.display_name,
             is_adult=profile.is_adult,
-            diabetes_care_status=profile.diabetes_care_status,  # type: ignore[arg-type]
+            diabetes_care_status=profile.diabetes_care_status,
             pathway=pathway,
             preferred_units=profile.preferred_units,
             age_bracket_default=profile.age_bracket_default,
@@ -297,11 +297,7 @@ def delete_user_account(
     user_id_str = str(user.id)
 
     # Anonymize historical audit trail rows explicitly prior to deleting the user record.
-    db.execute(
-        update(AuditEvent)
-        .where(AuditEvent.user_id == user.id)
-        .values(user_id=None)
-    )
+    db.execute(update(AuditEvent).where(AuditEvent.user_id == user.id).values(user_id=None))
     record_audit_event(
         db,
         event_type="account_deleted",

@@ -79,31 +79,33 @@ def sanitize_log_mapping(data: dict[str, Any]) -> dict[str, Any]:
 class StructuredJsonFormatter(logging.Formatter):
     """Emit single-line JSON log records with UTC timestamps and request correlation."""
 
-    _RESERVED_ATTRS = frozenset({
-        "args",
-        "asctime",
-        "created",
-        "exc_info",
-        "exc_text",
-        "filename",
-        "funcName",
-        "levelname",
-        "levelno",
-        "lineno",
-        "module",
-        "msecs",
-        "message",
-        "msg",
-        "name",
-        "pathname",
-        "process",
-        "processName",
-        "relativeCreated",
-        "stack_info",
-        "thread",
-        "threadName",
-        "taskName",
-    })
+    _RESERVED_ATTRS = frozenset(
+        {
+            "args",
+            "asctime",
+            "created",
+            "exc_info",
+            "exc_text",
+            "filename",
+            "funcName",
+            "levelname",
+            "levelno",
+            "lineno",
+            "module",
+            "msecs",
+            "message",
+            "msg",
+            "name",
+            "pathname",
+            "process",
+            "processName",
+            "relativeCreated",
+            "stack_info",
+            "thread",
+            "threadName",
+            "taskName",
+        }
+    )
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
@@ -136,13 +138,15 @@ def configure_logging(level: str = "INFO") -> logging.Logger:
     app_logger.setLevel(numeric_level)
     app_logger.propagate = False
 
-    if not any(isinstance(getattr(h, "formatter", None), StructuredJsonFormatter) for h in app_logger.handlers):
+    if not any(
+        isinstance(getattr(h, "formatter", None), StructuredJsonFormatter) for h in app_logger.handlers
+    ):
         app_logger.handlers.clear()
         handler = logging.StreamHandler()
         handler.setFormatter(StructuredJsonFormatter())
         app_logger.addHandler(handler)
 
-    for handler in app_logger.handlers:
-        handler.setLevel(numeric_level)
+    for existing_handler in app_logger.handlers:
+        existing_handler.setLevel(numeric_level)
 
     return app_logger

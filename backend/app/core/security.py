@@ -77,8 +77,6 @@ def hash_password(plain_password: str) -> str:
 
 def verify_password(plain_password: str, password_hash: str) -> bool:
     """Verify a plaintext password against a stored Argon2id PHC string safely."""
-    if not isinstance(plain_password, str) or not isinstance(password_hash, str):
-        return False
     if not plain_password or len(plain_password) > MAX_PASSWORD_LENGTH or not password_hash:
         return False
     try:
@@ -133,7 +131,11 @@ def create_access_token(
         raise RuntimeError("JWT signing key is not initialized.")
 
     now = datetime.now(timezone.utc)
-    delta = expires_delta if expires_delta is not None else timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    delta = (
+        expires_delta
+        if expires_delta is not None
+        else timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    )
     exp = now + delta
     claims = {
         "sub": str(user_id),

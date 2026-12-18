@@ -37,6 +37,7 @@ export function SettingsPage() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const loadConsents = async () => {
     try {
@@ -121,6 +122,7 @@ export function SettingsPage() {
   const handleDeleteAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setDeleting(true);
     try {
       await authorizedRequest<void>("/privacy/account", {
         method: "DELETE",
@@ -130,6 +132,8 @@ export function SettingsPage() {
       navigate("/auth");
     } catch (err) {
       setErrorMsg(err instanceof ApiRequestError ? err.message : "Account deletion failed.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -289,20 +293,27 @@ export function SettingsPage() {
           <p className="text-xs text-rose-800">
             Re-enter your password to permanently delete your profile, sessions, assessments, and coach messages. Anonymized non-PHI audit entries are retained cleanly.
           </p>
-          <input
-            type="password"
-            required
-            value={deletePassword}
-            onChange={(e) => setDeletePassword(e.target.value)}
-            placeholder="Confirm current password"
-            className="w-full rounded-xl border border-rose-300 bg-white px-3 py-2 text-sm"
-          />
+          <div>
+            <label htmlFor="delete-account-password" className="block text-xs font-medium text-rose-900">
+              Current Password Confirmation
+            </label>
+            <input
+              id="delete-account-password"
+              type="password"
+              required
+              value={deletePassword}
+              onChange={(e) => setDeletePassword(e.target.value)}
+              placeholder="Confirm current password"
+              className="mt-1 w-full rounded-xl border border-rose-300 bg-white px-3 py-2 text-sm"
+            />
+          </div>
           <button
             type="submit"
-            className="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800"
+            disabled={deleting}
+            className="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
           >
             <Trash2 className="h-4 w-4" />
-            Permanently Delete Account
+            {deleting ? "Deleting Account..." : "Permanently Delete Account"}
           </button>
         </form>
       </div>

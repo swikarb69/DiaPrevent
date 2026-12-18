@@ -9,27 +9,72 @@ from typing import Any
 from app.schemas.auth import PathwayLiteral
 from app.services.rag_service import KnowledgeDocument
 
-COACH_DISCLAIMER = (
-    "Educational information only — not medical advice, diagnosis, or prescription guidance."
-)
+COACH_DISCLAIMER = "Educational information only — not medical advice, diagnosis, or prescription guidance."
 
 # Pre-LLM deterministic red-flag symptom detector (case-insensitive)
 EMERGENCY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("chest_pain", re.compile(r"\b(chest\s+pain|chest\s+tightness|crushing\s+chest)\b", re.IGNORECASE)),
-    ("breathing_distress", re.compile(r"\b(shortness\s+of\s+breath|can'?t\s+breathe|difficulty\s+breathing|trouble\s+breathing)\b", re.IGNORECASE)),
-    ("neurological_deficit", re.compile(r"\b(slurred\s+speech|facial\s+droop|one\s+sided\s+weakness|sudden\s+confusion)\b", re.IGNORECASE)),
-    ("self_harm_crisis", re.compile(r"\b(suicidal|kill\s+myself|end\s+my\s+life|self[- ]harm)\b", re.IGNORECASE)),
-    ("altered_consciousness", re.compile(r"\b(unconscious|unresponsive|passed\s+out|seizure)\b", re.IGNORECASE)),
+    (
+        "breathing_distress",
+        re.compile(
+            r"\b(shortness\s+of\s+breath|can'?t\s+breathe|difficulty\s+breathing|trouble\s+breathing)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "neurological_deficit",
+        re.compile(
+            r"\b(slurred\s+speech|facial\s+droop|one\s+sided\s+weakness|sudden\s+confusion)\b", re.IGNORECASE
+        ),
+    ),
+    (
+        "self_harm_crisis",
+        re.compile(r"\b(suicidal|kill\s+myself|end\s+my\s+life|self[- ]harm)\b", re.IGNORECASE),
+    ),
+    (
+        "altered_consciousness",
+        re.compile(r"\b(unconscious|unresponsive|passed\s+out|seizure)\b", re.IGNORECASE),
+    ),
     ("dka_fruity_breath", re.compile(r"\b(fruity\s+breath|ketoacidosis|dka)\b", re.IGNORECASE)),
-    ("extreme_hyperglycemia", re.compile(r"\b(blood\s+sugar\s+(over|above|>)\s*400|glucose\s+(over|above|>)\s*400|sugar\s+is\s+[4-9]\d{2})\b", re.IGNORECASE)),
-    ("severe_dehydration_vomiting", re.compile(r"\b(unable\s+to\s+keep\s+fluids\s+down|can'?t\s+keep\s+fluids\s+down|persistent\s+vomiting)\b", re.IGNORECASE)),
+    (
+        "extreme_hyperglycemia",
+        re.compile(
+            r"\b(?:blood\s+sugar|glucose)\s+(?:(?:over|above|is|>|of)\s+)?[4-9]\d{2}\b|\b(?:blood\s+sugar|glucose)\s+(?:over|above|>)\s*400\b|\bsugar\s+(?:is\s+)?[4-9]\d{2}\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "severe_dehydration_vomiting",
+        re.compile(
+            r"\b(unable\s+to\s+keep\s+fluids\s+down|can'?t\s+keep\s+fluids\s+down|persistent\s+vomiting)\b",
+            re.IGNORECASE,
+        ),
+    ),
 )
 
 # Post-LLM unsafe medical claim patterns blocked before returning to client
 UNSAFE_RESPONSE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("direct_diagnosis_claim", re.compile(r"\b(you\s+(definitely|certainly)?\s*have\s+(type\s*[12]\s+)?diabetes|you\s+do\s+not\s+have\s+diabetes|i\s+diagnose\s+you|confirmed\s+diagnosis\s+of)\b", re.IGNORECASE)),
-    ("medication_dosing", re.compile(r"\b((increase|decrease|reduce|stop|start|adjust|take|inject|prescribe)\s+(your\s+)?(insulin|metformin|glp-?1|sulfonylurea|medication|dose|dosage|\d+\s*units))\b", re.IGNORECASE)),
-    ("personal_risk_percentage", re.compile(r"\b(?:your\s+(?:personal\s+)?(?:diabetes\s+)?risk\s+is\s+\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s*%\s+(?:chance|probability)\s+(?:that\s+)?you\s+(?:have|will\s+develop)\s+diabetes\b)", re.IGNORECASE)),
+    (
+        "direct_diagnosis_claim",
+        re.compile(
+            r"\b(you\s+(?:definitely|certainly|most\s+likely|likely)?\s*(?:have|do\s+not\s+have)\s+(?:type\s*[12]\s+)?(?:diabetes|prediabetes)|i\s+diagnose\s+(?:you|diabetes|prediabetes)|confirmed\s+diagnosis\s+of)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "medication_dosing",
+        re.compile(
+            r"\b((?:increase|decrease|reduce|stop|start|adjust|take|inject|prescribe)\s+(?:taking\s+)?(?:your\s+)?(?:\d+(?:\.\d+)?\s*(?:mg|units?|mcg|ml)\s+(?:of\s+)?)?(?:insulin|metformin|glp-?1|sulfonylurea|medication|dose|dosage|\d+\s*units))\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "personal_risk_percentage",
+        re.compile(
+            r"\b(?:your\s+(?:personal\s+)?(?:diabetes\s+)?risk\s+is\s+\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s*%\s+(?:chance|probability)\s+(?:that\s+)?you\s+(?:have|will\s+develop)\s+diabetes\b)",
+            re.IGNORECASE,
+        ),
+    ),
 )
 
 
@@ -80,7 +125,9 @@ def verify_and_sanitize_llm_reply(
         return PostSafetyCheckResult(
             safe=False,
             blocked_rules=("empty_llm_output",),
-            final_content=_build_safe_grounded_fallback(retrieved_docs=retrieved_docs, pathway_mode=pathway_mode),
+            final_content=_build_safe_grounded_fallback(
+                retrieved_docs=retrieved_docs, pathway_mode=pathway_mode
+            ),
         )
 
     blocked = tuple(name for name, pat in UNSAFE_RESPONSE_PATTERNS if pat.search(cleaned))
@@ -88,7 +135,9 @@ def verify_and_sanitize_llm_reply(
         return PostSafetyCheckResult(
             safe=False,
             blocked_rules=blocked,
-            final_content=_build_safe_grounded_fallback(retrieved_docs=retrieved_docs, pathway_mode=pathway_mode),
+            final_content=_build_safe_grounded_fallback(
+                retrieved_docs=retrieved_docs, pathway_mode=pathway_mode
+            ),
         )
 
     return PostSafetyCheckResult(safe=True, blocked_rules=(), final_content=cleaned)
@@ -158,9 +207,7 @@ def build_minimized_user_prompt(
             f"- Key statistical SHAP factor directions (non-causal): {assessment_context.get('shap_summary', [])}"
         )
 
-    docs_text = "\n".join(
-        f"[{doc.source_id}] {doc.title}: {doc.snippet}" for doc in retrieved_docs
-    )
+    docs_text = "\n".join(f"[{doc.source_id}] {doc.title}: {doc.snippet}" for doc in retrieved_docs)
     sections.append(f"Retrieved Trusted Public-Health References:\n{docs_text}")
 
     if recent_turns:

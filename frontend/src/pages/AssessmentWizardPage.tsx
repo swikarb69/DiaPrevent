@@ -52,13 +52,25 @@ export function AssessmentWizardPage() {
       ? { Sex: profile.sex_default }
       : {}),
   }));
+  const [unitSystem, setUnitSystem] = useState<"metric" | "imperial">(
+    profile?.preferred_units ?? "metric"
+  );
   const [heightCm, setHeightCm] = useState<string>("170");
   const [weightKg, setWeightKg] = useState<string>("72");
+  const [heightFeet, setHeightFeet] = useState<string>("5");
+  const [heightInches, setHeightInches] = useState<string>("7");
+  const [weightLbs, setWeightLbs] = useState<string>("159");
   const [includeShap, setIncludeShap] = useState(true);
   const [loadingSchema, setLoadingSchema] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [consenting, setConsenting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (profile?.preferred_units) {
+      setUnitSystem(profile.preferred_units);
+    }
+  }, [profile?.preferred_units]);
 
   useEffect(() => {
     let active = true;
@@ -85,14 +97,49 @@ export function AssessmentWizardPage() {
 
   const eligibility = profile?.eligibility;
 
+  const getNormalizedMetricHeightWeight = (): { cm: number; kg: number } | null => {
+    if (unitSystem === "metric") {
+      const h = Number(heightCm);
+      const w = Number(weightKg);
+      if (!Number.isFinite(h) || !Number.isFinite(w) || h < 50 || h > 260 || w < 20 || w > 400) {
+        return null;
+      }
+      return { cm: Number(h.toFixed(1)), kg: Number(w.toFixed(1)) };
+    }
+    const ft = Number(heightFeet);
+    const inches = Number(heightInches);
+    const lbs = Number(weightLbs);
+    if (
+      !Number.isFinite(ft) ||
+      !Number.isFinite(inches) ||
+      !Number.isFinite(lbs) ||
+      ft < 1 ||
+      inches < 0 ||
+      inches >= 12 ||
+      lbs <= 0
+    ) {
+      return null;
+    }
+    const totalInches = ft * 12 + inches;
+    const cm = Number((totalInches * 2.54).toFixed(1));
+    const kg = Number((lbs * 0.45359237).toFixed(1));
+    if (cm < 50 || cm > 260 || kg < 20 || kg > 400) {
+      return null;
+    }
+    return { cm, kg };
+  };
+
   const applyBmiFromHeightWeight = () => {
-    const h = Number(heightCm);
-    const w = Number(weightKg);
-    if (!Number.isFinite(h) || !Number.isFinite(w) || h <= 50 || w <= 20) {
-      setError("Enter valid height (cm) and weight (kg) to calculate integer BMI.");
+    const metric = getNormalizedMetricHeightWeight();
+    if (!metric) {
+      setError(
+        unitSystem === "metric"
+          ? "Enter valid height (50–260 cm) and weight (20–400 kg) to calculate integer BMI."
+          : "Enter valid height (ft/in, 0–11 in) and weight (lbs) to calculate integer BMI."
+      );
       return;
     }
-    const rawBmi = w / Math.pow(h / 100, 2);
+    const rawBmi = metric.kg / Math.pow(metric.cm / 100, 2);
     const rounded = Math.round(rawBmi);
     if (rounded < 10 || rounded > 100) {
       setError(`Calculated BMI (${rounded}) falls outside valid BRFSS bounds (10–100).`);
@@ -127,12 +174,11 @@ export function AssessmentWizardPage() {
     setError(null);
     setSubmitting(true);
     try {
-      const hNum = Number(heightCm);
-      const wNum = Number(weightKg);
+      const metric = getNormalizedMetricHeightWeight();
       const payload = {
         include_local_shap: includeShap,
-        height_cm: Number.isFinite(hNum) && hNum >= 50 && hNum <= 260 ? hNum : null,
-        weight_kg: Number.isFinite(wNum) && wNum >= 20 && wNum <= 400 ? wNum : null,
+        height_cm: metric ? metric.cm : null,
+        weight_kg: metric ? metric.kg : null,
         inputs: values,
       };
       const created = await authorizedRequest<AssessmentCreateResponse>("/assessments", {
@@ -196,31 +242,109 @@ export function AssessmentWizardPage() {
       {eligibility?.eligible_for_research_ml && schema && (
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-              <Calculator className="h-4 w-4 text-brand-600" />
-              Optional Height &amp; Weight &rarr; Integer BMI Helper
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <Calculator className="h-4 w-4 text-brand-600" />
+                Optional Height &amp; Weight &rarr; Integer BMI Helper
+              </h2>
+              <div className="inline-flex rounded-lg border border-slate-200 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setUnitSystem("metric")}
+                  className={`rounded-md px-2.5 py-1 font-medium ${
+                    unitSystem === "metric" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  Metric (cm / kg)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUnitSystem("imperial")}
+                  className={`rounded-md px-2.5 py-1 font-medium ${
+                    unitSystem === "imperial" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  Imperial (ft/in / lbs)
+                </button>
+              </div>
+            </div>
             <div className="mt-3 flex flex-wrap items-end gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-600">Height (cm)</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={heightCm}
-                  onChange={(e) => setHeightCm(e.target.value)}
-                  className="mt-1 w-32 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600">Weight (kg)</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={weightKg}
-                  onChange={(e) => setWeightKg(e.target.value)}
-                  className="mt-1 w-32 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-                />
-              </div>
+              {unitSystem === "metric" ? (
+                <>
+                  <div>
+                    <label htmlFor="bmi-height-cm" className="block text-xs font-medium text-slate-600">
+                      Height (cm)
+                    </label>
+                    <input
+                      id="bmi-height-cm"
+                      type="number"
+                      step="0.1"
+                      value={heightCm}
+                      onChange={(e) => setHeightCm(e.target.value)}
+                      className="mt-1 w-32 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="bmi-weight-kg" className="block text-xs font-medium text-slate-600">
+                      Weight (kg)
+                    </label>
+                    <input
+                      id="bmi-weight-kg"
+                      type="number"
+                      step="0.1"
+                      value={weightKg}
+                      onChange={(e) => setWeightKg(e.target.value)}
+                      className="mt-1 w-32 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <label htmlFor="bmi-height-ft" className="block text-xs font-medium text-slate-600">
+                      Height (ft)
+                    </label>
+                    <input
+                      id="bmi-height-ft"
+                      type="number"
+                      min={1}
+                      max={8}
+                      step={1}
+                      value={heightFeet}
+                      onChange={(e) => setHeightFeet(e.target.value)}
+                      className="mt-1 w-24 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="bmi-height-in" className="block text-xs font-medium text-slate-600">
+                      Height (in)
+                    </label>
+                    <input
+                      id="bmi-height-in"
+                      type="number"
+                      min={0}
+                      max={11}
+                      step={1}
+                      value={heightInches}
+                      onChange={(e) => setHeightInches(e.target.value)}
+                      className="mt-1 w-24 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="bmi-weight-lbs" className="block text-xs font-medium text-slate-600">
+                      Weight (lbs)
+                    </label>
+                    <input
+                      id="bmi-weight-lbs"
+                      type="number"
+                      step="0.5"
+                      value={weightLbs}
+                      onChange={(e) => setWeightLbs(e.target.value)}
+                      className="mt-1 w-28 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                </>
+              )}
               <button
                 type="button"
                 onClick={applyBmiFromHeightWeight}

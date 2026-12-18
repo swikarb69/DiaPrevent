@@ -29,6 +29,7 @@ export function CoachPage() {
   const [messages, setMessages] = useState<CoachMessage[]>([]);
   const [prompt, setPrompt] = useState("");
   const [loading, setLoading] = useState(true);
+  const [creatingConv, setCreatingConv] = useState(false);
   const [sending, setSending] = useState(false);
   const [consenting, setConsenting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,6 +109,7 @@ export function CoachPage() {
 
   const handleStartConversation = async (assessmentId: string | null = null) => {
     setError(null);
+    setCreatingConv(true);
     try {
       const created = await authorizedRequest<CoachConversation>("/coach/conversations", {
         method: "POST",
@@ -121,6 +123,8 @@ export function CoachPage() {
       setMessages([]);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "Could not start conversation.");
+    } finally {
+      setCreatingConv(false);
     }
   };
 
@@ -167,8 +171,9 @@ export function CoachPage() {
             {prelinkedAssessmentId && (
               <button
                 type="button"
+                disabled={creatingConv}
                 onClick={() => handleStartConversation(prelinkedAssessmentId)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-brand-600 bg-brand-50 px-3.5 py-2 text-xs font-semibold text-brand-800 hover:bg-brand-100"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-brand-600 bg-brand-50 px-3.5 py-2 text-xs font-semibold text-brand-800 hover:bg-brand-100 disabled:opacity-50"
               >
                 <MessageSquarePlus className="h-4 w-4" />
                 Discuss Linked Assessment
@@ -176,11 +181,12 @@ export function CoachPage() {
             )}
             <button
               type="button"
+              disabled={creatingConv}
               onClick={() => handleStartConversation(null)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-brand-700"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
             >
               <MessageSquarePlus className="h-4 w-4" />
-              New Conversation
+              {creatingConv ? "Starting..." : "New Conversation"}
             </button>
           </div>
         )}
@@ -308,7 +314,11 @@ export function CoachPage() {
             {activeConvId && (
               <form onSubmit={handleSend} className="border-t border-slate-200 p-4">
                 <div className="flex gap-2">
+                  <label htmlFor="coach-prompt-input" className="sr-only">
+                    Educational health question
+                  </label>
                   <input
+                    id="coach-prompt-input"
                     type="text"
                     maxLength={2000}
                     value={prompt}

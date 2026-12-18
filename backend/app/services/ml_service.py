@@ -205,9 +205,7 @@ class MLInferenceService:
                 if manifest_path.is_file():
                     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
                     expected_bg_sha = (
-                        manifest.get("files", {})
-                        .get("shap_background_100.npz", {})
-                        .get("sha256", "")
+                        manifest.get("files", {}).get("shap_background_100.npz", {}).get("sha256", "")
                     )
                     if expected_bg_sha and compute_file_sha256(bg_path) != str(expected_bg_sha).upper():
                         raise ValueError("shap_background_100.npz SHA-256 verification failed.")
