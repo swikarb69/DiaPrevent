@@ -49,6 +49,7 @@ desktop.ini
 # Frontend dependencies & test caches
 node_modules/
 frontend/coverage/
+*.tsbuildinfo
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
