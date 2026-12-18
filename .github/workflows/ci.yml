@@ -1,0 +1,87 @@
+name: DiaPrevent CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend Lint, Typecheck & PostgreSQL 16 Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: diaprevent_ci
+          POSTGRES_PASSWORD: ci_local_test_password
+          POSTGRES_DB: diaprevent_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Ruff lint
+        run: ruff check backend/app backend/tests
+
+      - name: Ruff format check
+        run: ruff format --check backend/app backend/tests
+
+      - name: MyPy strict check
+        run: mypy backend/app
+
+      - name: Run full backend + PostgreSQL 16 pytest suite
+        env:
+          DIAPREVENT_TEST_POSTGRES_URL: postgresql+psycopg://diaprevent_ci:ci_local_test_password@127.0.0.1:5432/diaprevent_ci
+        run: pytest backend/tests -v
+
+  frontend:
+    name: Frontend Test & Production Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run Vitest unit suite
+        working-directory: frontend
+        run: npm test
+
+      - name: Build production TypeScript + Vite bundle
+        working-directory: frontend
+        run: npm run build

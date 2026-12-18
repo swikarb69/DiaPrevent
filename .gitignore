@@ -28,6 +28,7 @@ artifacts/
 # Environment variables, credentials, and secrets
 .env
 .env.*
+!.env.compose.example
 !backend/.env.example
 !frontend/.env.example
 *.pem
