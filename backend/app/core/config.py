@@ -261,7 +261,9 @@ class Settings(BaseSettings):
                 raise ValueError("DB_ECHO cannot be enabled when APP_ENV='production'.")
             if "*" in self.CORS_ALLOWED_ORIGINS:
                 raise ValueError("Wildcard '*' CORS origin is disallowed when APP_ENV='production'.")
-            if self.DATABASE_URL and make_url(self.DATABASE_URL).get_backend_name() == "sqlite":
+            if not self.DATABASE_URL:
+                raise ValueError("DATABASE_URL must be explicitly configured when APP_ENV='production'.")
+            if make_url(self.DATABASE_URL).get_backend_name() == "sqlite":
                 raise ValueError("SQLite DATABASE_URL is disallowed when APP_ENV='production'.")
 
         if self.JWT_SECRET_KEY is None:

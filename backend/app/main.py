@@ -62,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
         docs_url="/docs" if resolved_settings.APP_ENV != "production" else None,
         redoc_url="/redoc" if resolved_settings.APP_ENV != "production" else None,
+        openapi_url="/openapi.json" if resolved_settings.APP_ENV != "production" else None,
     )
     application.state.settings = resolved_settings
     application.state.db = db_manager
@@ -97,6 +98,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             reset_request_id(token)
 
         response.headers["X-Request-ID"] = req_id
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        if resolved_settings.APP_ENV in ("staging", "production"):
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000; includeSubDomains",
+            )
+        if request.url.path.startswith(resolved_settings.API_V1_PREFIX):
+            response.headers.setdefault("Cache-Control", "no-store")
+            response.headers.setdefault("Pragma", "no-cache")
+            response.headers.setdefault(
+                "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
+            )
         logging.getLogger("diaprevent.http").info(
             "HTTP request processed",
             extra={
