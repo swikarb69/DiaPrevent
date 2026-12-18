@@ -7,14 +7,13 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from fastapi.testclient import TestClient
-from sqlalchemy import select
-
 from app.core.config import Settings
 from app.core.security import hash_token_sha256
-from app.db.models.auth import AuthSession, PasswordResetToken, User
+from app.db.models.auth import AuthSession, PasswordResetToken
 from app.main import create_app
 from app.services.password_reset_service import DeferredProductionEmailSink, DevEmailSink
+from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 ALEMBIC_INI_PATH = Path(__file__).resolve().parents[1] / "alembic.ini"
 
@@ -123,7 +122,9 @@ def test_password_reset_enumeration_protection_hashing_and_session_revocation(tm
         assert client.post("/api/v1/auth/refresh").status_code == 401
         with app.state.db.session() as session:
             pre_sess = session.execute(
-                select(AuthSession).where(AuthSession.refresh_token_hash == hash_token_sha256(pre_reset_refresh))
+                select(AuthSession).where(
+                    AuthSession.refresh_token_hash == hash_token_sha256(pre_reset_refresh)
+                )
             ).scalar_one()
             assert pre_sess.revoked_at is not None
 
@@ -133,7 +134,12 @@ def test_expired_and_invalid_reset_tokens_rejected(tmp_path: Path) -> None:
     app = _migrated_app(tmp_path)
     with TestClient(app) as client:
         assert client.post("/api/v1/auth/register", json=_reg_body("expreset@example.edu")).status_code == 201
-        assert client.post("/api/v1/auth/password-reset/request", json={"email": "expreset@example.edu"}).status_code == 202
+        assert (
+            client.post(
+                "/api/v1/auth/password-reset/request", json={"email": "expreset@example.edu"}
+            ).status_code
+            == 202
+        )
 
         dispatched = app.state.email_sink.latest_for_email("expreset@example.edu")
         assert dispatched is not None

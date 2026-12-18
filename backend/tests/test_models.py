@@ -7,13 +7,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
-import pytest
-from sqlalchemy import CheckConstraint, UniqueConstraint, delete, select
-from sqlalchemy.dialects import postgresql
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.schema import CreateTable
-
 import app.db.models  # noqa: F401 - register all MVP models on Base.metadata
+import pytest
 from app.core.config import Settings
 from app.db.base import Base
 from app.db.models import (
@@ -31,6 +26,10 @@ from app.db.models import (
     UserProfile,
 )
 from app.db.session import DatabaseManager
+from sqlalchemy import CheckConstraint, UniqueConstraint, delete, select
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.schema import CreateTable
 
 SECONDARY_TABLES = {
     "medical_reports",
@@ -53,22 +52,38 @@ def test_expected_columns_constraints_and_indexes() -> None:
     """Inspect table definitions for approved columns, constraints, and indexes."""
     tables = Base.metadata.tables
 
-    assert {"id", "email", "password_hash", "is_active", "created_at", "updated_at"} <= set(tables["users"].c.keys())
+    assert {"id", "email", "password_hash", "is_active", "created_at", "updated_at"} <= set(
+        tables["users"].c.keys()
+    )
     assert "uq_users_email_lower" in {idx.name for idx in tables["users"].indexes}
 
-    assert {"user_id", "display_name", "is_adult", "diabetes_care_status", "preferred_units", "age_bracket_default", "sex_default"} <= set(
-        tables["user_profiles"].c.keys()
-    )
+    assert {
+        "user_id",
+        "display_name",
+        "is_adult",
+        "diabetes_care_status",
+        "preferred_units",
+        "age_bracket_default",
+        "sex_default",
+    } <= set(tables["user_profiles"].c.keys())
     assert any(isinstance(c, CheckConstraint) for c in tables["user_profiles"].constraints)
 
     assert "ix_auth_sessions_user_id_revoked_at" in {idx.name for idx in tables["auth_sessions"].indexes}
     assert "ix_auth_sessions_token_family_id" in {idx.name for idx in tables["auth_sessions"].indexes}
-    assert "ix_password_reset_tokens_user_id_used_at" in {idx.name for idx in tables["password_reset_tokens"].indexes}
+    assert "ix_password_reset_tokens_user_id_used_at" in {
+        idx.name for idx in tables["password_reset_tokens"].indexes
+    }
     assert "ix_user_consents_user_type_recorded_at" in {idx.name for idx in tables["user_consents"].indexes}
     assert "ix_assessments_user_id_created_at" in {idx.name for idx in tables["assessments"].indexes}
-    assert "ix_assessment_results_user_id_created_at" in {idx.name for idx in tables["assessment_results"].indexes}
-    assert "ix_coach_conversations_user_id_updated_at" in {idx.name for idx in tables["coach_conversations"].indexes}
-    assert "ix_coach_messages_conversation_id_created_at" in {idx.name for idx in tables["coach_messages"].indexes}
+    assert "ix_assessment_results_user_id_created_at" in {
+        idx.name for idx in tables["assessment_results"].indexes
+    }
+    assert "ix_coach_conversations_user_id_updated_at" in {
+        idx.name for idx in tables["coach_conversations"].indexes
+    }
+    assert "ix_coach_messages_conversation_id_created_at" in {
+        idx.name for idx in tables["coach_messages"].indexes
+    }
     assert {"ix_audit_events_user_id_created_at", "ix_audit_events_event_type_created_at"} <= {
         idx.name for idx in tables["audit_events"].indexes
     }
@@ -108,10 +123,27 @@ def sqlite_db(tmp_path: Path) -> DatabaseManager:
 
 def _synthetic_inputs() -> dict[str, int]:
     return {
-        "Smoker": 0, "PhysActivity": 1, "Fruits": 1, "Veggies": 1, "HvyAlcoholConsump": 0,
-        "HighBP": 1, "HighChol": 0, "CholCheck": 1, "Stroke": 0, "HeartDiseaseorAttack": 0,
-        "GenHlth": 3, "MentHlth": 2, "PhysHlth": 0, "DiffWalk": 0, "AnyHealthcare": 1,
-        "NoDocbcCost": 0, "BMI": 28, "Age": 7, "Sex": 0, "Education": 5, "Income": 6,
+        "Smoker": 0,
+        "PhysActivity": 1,
+        "Fruits": 1,
+        "Veggies": 1,
+        "HvyAlcoholConsump": 0,
+        "HighBP": 1,
+        "HighChol": 0,
+        "CholCheck": 1,
+        "Stroke": 0,
+        "HeartDiseaseorAttack": 0,
+        "GenHlth": 3,
+        "MentHlth": 2,
+        "PhysHlth": 0,
+        "DiffWalk": 0,
+        "AnyHealthcare": 1,
+        "NoDocbcCost": 0,
+        "BMI": 28,
+        "Age": 7,
+        "Sex": 0,
+        "Education": 5,
+        "Income": 6,
     }
 
 
@@ -119,12 +151,16 @@ def test_constraints_unique_checks_and_deletion_rules_on_sqlite(sqlite_db: Datab
     """Verify check constraints, unique keys, cascade deletes, and ON DELETE SET NULL preservation."""
     now = datetime.now(timezone.utc)
     with sqlite_db.session() as session:
-        user = User(email="synthetic.user@example.edu", password_hash="$argon2id$v=19$m=65536,t=3,p=2$fake$hash")
+        user = User(
+            email="synthetic.user@example.edu", password_hash="$argon2id$v=19$m=65536,t=3,p=2$fake$hash"
+        )
         session.add(user)
         session.flush()
 
         assert "none" in DIABETES_CARE_STATUSES
-        profile = UserProfile(user_id=user.id, display_name="Test", is_adult=True, diabetes_care_status="none")
+        profile = UserProfile(
+            user_id=user.id, display_name="Test", is_adult=True, diabetes_care_status="none"
+        )
         session.add(profile)
 
         auth_sess = AuthSession(
@@ -178,7 +214,9 @@ def test_constraints_unique_checks_and_deletion_rules_on_sqlite(sqlite_db: Datab
         session.add_all([result, convo])
         session.flush()
 
-        msg = CoachMessage(conversation_id=convo.id, role="user", content="What does high blood pressure mean?")
+        msg = CoachMessage(
+            conversation_id=convo.id, role="user", content="What does high blood pressure mean?"
+        )
         audit = AuditEvent(user_id=user.id, event_type="assessment_created", status="success")
         session.add_all([msg, audit])
         session.commit()

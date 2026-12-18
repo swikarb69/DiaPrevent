@@ -7,8 +7,6 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 import pytest
-from pydantic import ValidationError
-
 from app.core.config import Settings
 from app.core.security import (
     ARGON2_MEMORY_COST_KIB,
@@ -27,6 +25,7 @@ from app.core.security import (
     normalize_email,
     verify_password,
 )
+from pydantic import ValidationError
 
 
 def _test_settings(**overrides: object) -> Settings:
@@ -46,7 +45,9 @@ def test_argon2id_hashing_parameters_salts_and_verification() -> None:
     h2 = hash_password(pw)
 
     assert h1 != h2
-    assert h1.startswith(f"$argon2id$v=19$m={ARGON2_MEMORY_COST_KIB},t={ARGON2_TIME_COST},p={ARGON2_PARALLELISM}$")
+    assert h1.startswith(
+        f"$argon2id$v=19$m={ARGON2_MEMORY_COST_KIB},t={ARGON2_TIME_COST},p={ARGON2_PARALLELISM}$"
+    )
     assert verify_password(pw, h1) is True
     assert verify_password(pw, h2) is True
     assert verify_password("WrongPassword!2026", h1) is False

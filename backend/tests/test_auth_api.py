@@ -10,16 +10,15 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from fastapi import APIRouter, Depends
-from fastapi.testclient import TestClient
-from sqlalchemy import select
-
 from app.api.dependencies.auth import AuthenticatedUser, get_current_user
 from app.core.config import Settings
 from app.core.security import create_access_token, hash_token_sha256
 from app.db.models.audit import AuditEvent
 from app.db.models.auth import AuthSession, User, UserConsent
 from app.main import create_app
+from fastapi import APIRouter, Depends
+from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 ALEMBIC_INI_PATH = Path(__file__).resolve().parents[1] / "alembic.ini"
 
@@ -50,9 +49,7 @@ def _register_payload(**overrides: object) -> dict[str, object]:
         "display_name": "Alice",
         "is_adult_attested": True,
         "diabetes_care_status": "none",
-        "consents": [
-            {"consent_type": "privacy_policy", "policy_version": "2026.1", "accepted": True}
-        ],
+        "consents": [{"consent_type": "privacy_policy", "policy_version": "2026.1", "accepted": True}],
     }
     payload.update(overrides)
     return payload
@@ -88,7 +85,9 @@ def test_registration_success_normalization_and_no_auto_research_consent(tmp_pat
         assert "session_created" in events
 
 
-def test_registration_validation_duplicate_and_rollback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_registration_validation_duplicate_and_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Duplicate email, missing privacy consent, weak password, and mid-tx errors behave safely."""
     app = _migrated_app(tmp_path, AUTH_REGISTER_RATE_LIMIT_PER_MINUTE=50)
     with TestClient(app) as client:
@@ -112,7 +111,9 @@ def test_registration_validation_duplicate_and_rollback(tmp_path: Path, monkeypa
 
         monkeypatch.setattr("app.services.auth_service.issue_session_tokens", _boom)
         with TestClient(app, raise_server_exceptions=False) as err_client:
-            r_fail = err_client.post("/api/v1/auth/register", json=_register_payload(email="rollback@example.edu"))
+            r_fail = err_client.post(
+                "/api/v1/auth/register", json=_register_payload(email="rollback@example.edu")
+            )
             assert r_fail.status_code == 500
 
     with app.state.db.session() as session:
@@ -120,7 +121,10 @@ def test_registration_validation_duplicate_and_rollback(tmp_path: Path, monkeypa
 
     monkeypatch.undo()
     with TestClient(app) as client:
-        assert client.post("/api/v1/auth/register", json=_register_payload(email="dup@example.edu")).status_code == 201
+        assert (
+            client.post("/api/v1/auth/register", json=_register_payload(email="dup@example.edu")).status_code
+            == 201
+        )
         r_dup = client.post("/api/v1/auth/register", json=_register_payload(email="DUP@example.edu"))
         assert r_dup.status_code == 409
         assert r_dup.json()["error"]["code"] == "EMAIL_EXISTS"
@@ -188,10 +192,23 @@ def test_refresh_rotation_reuse_detection_expiry_and_csrf_origin(tmp_path: Path)
         assert r_csrf.status_code == 403
         assert r_csrf.json()["error"]["code"] == "CSRF_ORIGIN_MISMATCH"
 
-        # Valid refresh rotates token_1 -> token_2
+        # CSRF bad Referer without Origin rejected as well
         client.cookies.clear()
         client.cookies.set(cookie_name, token_1)
-        r_rot = client.post("/api/v1/auth/refresh")
+        r_ref_csrf = client.post(
+            "/api/v1/auth/refresh",
+            headers={"Referer": "https://evil.example.com/attack"},
+        )
+        assert r_ref_csrf.status_code == 403
+        assert r_ref_csrf.json()["error"]["code"] == "CSRF_ORIGIN_MISMATCH"
+
+        # Valid refresh with allowlisted Referer rotates token_1 -> token_2
+        client.cookies.clear()
+        client.cookies.set(cookie_name, token_1)
+        r_rot = client.post(
+            "/api/v1/auth/refresh",
+            headers={"Referer": "http://localhost:5173/dashboard"},
+        )
         assert r_rot.status_code == 200
         token_2 = r_rot.cookies.get(cookie_name)
         assert token_2 is not None and token_2 != token_1
@@ -236,7 +253,10 @@ def test_concurrent_refresh_race_prevents_double_rotation(tmp_path: Path) -> Non
     cookie_name = app.state.settings.REFRESH_COOKIE_NAME
 
     with TestClient(app) as client:
-        assert client.post("/api/v1/auth/register", json=_register_payload(email="race@example.edu")).status_code == 201
+        assert (
+            client.post("/api/v1/auth/register", json=_register_payload(email="race@example.edu")).status_code
+            == 201
+        )
         raw_token = client.cookies.get(cookie_name)
         assert raw_token is not None
 
@@ -312,15 +332,28 @@ def test_protected_dependency_rejects_bad_tokens_and_prevents_user_spoofing(tmp_
         valid_tok = reg.json()["access_token"]
 
         assert client.post("/_test/protected", json={}).status_code == 401
-        assert client.post("/_test/protected", json={}, headers={"Authorization": "Basic abc"}).status_code == 401
-        assert client.post("/_test/protected", json={}, headers={"Authorization": "Bearer bad.jwt.tok"}).status_code == 401
+        assert (
+            client.post("/_test/protected", json={}, headers={"Authorization": "Basic abc"}).status_code
+            == 401
+        )
+        assert (
+            client.post(
+                "/_test/protected", json={}, headers={"Authorization": "Bearer bad.jwt.tok"}
+            ).status_code
+            == 401
+        )
 
         expired_tok, _ = create_access_token(
             user_id=app.state.db.session_factory().execute(select(User.id)).scalar_one(),
             settings=app.state.settings,
             expires_delta=timedelta(seconds=-5),
         )
-        assert client.post("/_test/protected", json={}, headers={"Authorization": f"Bearer {expired_tok}"}).status_code == 401
+        assert (
+            client.post(
+                "/_test/protected", json={}, headers={"Authorization": f"Bearer {expired_tok}"}
+            ).status_code
+            == 401
+        )
 
         ok = client.post(
             "/_test/protected",
@@ -331,23 +364,31 @@ def test_protected_dependency_rejects_bad_tokens_and_prevents_user_spoofing(tmp_
         assert ok.json()["authenticated_user_id"] == real_uid
 
 
-def test_login_rate_limiting_and_zero_secret_logging(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_login_rate_limiting_and_zero_secret_logging(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """Excessive login attempts return 429 RATE_LIMITED and logs never leak secrets/passwords."""
     app = _migrated_app(tmp_path, AUTH_LOGIN_RATE_LIMIT_PER_MINUTE=3)
     secret_pw = "UniqueSecretPass!2026"
 
     with caplog.at_level(logging.INFO, logger="diaprevent"):
         with TestClient(app) as client:
-            reg = client.post("/api/v1/auth/register", json=_register_payload(email="limit@example.edu", password=secret_pw))
+            reg = client.post(
+                "/api/v1/auth/register", json=_register_payload(email="limit@example.edu", password=secret_pw)
+            )
             assert reg.status_code == 201
             access_tok = reg.json()["access_token"]
             refresh_tok = client.cookies.get(app.state.settings.REFRESH_COOKIE_NAME)
 
             for _ in range(3):
-                r = client.post("/api/v1/auth/login", json={"email": "limit@example.edu", "password": "wrong"})
+                r = client.post(
+                    "/api/v1/auth/login", json={"email": "limit@example.edu", "password": "wrong"}
+                )
                 assert r.status_code == 401
 
-            blocked = client.post("/api/v1/auth/login", json={"email": "limit@example.edu", "password": "wrong"})
+            blocked = client.post(
+                "/api/v1/auth/login", json={"email": "limit@example.edu", "password": "wrong"}
+            )
             assert blocked.status_code == 429
             assert blocked.json()["error"]["code"] == "RATE_LIMITED"
             assert "Retry-After" in blocked.headers

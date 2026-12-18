@@ -6,10 +6,9 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from fastapi.testclient import TestClient
-
 from app.core.config import Settings
 from app.main import create_app
+from fastapi.testclient import TestClient
 
 ALEMBIC_INI_PATH = Path(__file__).resolve().parents[1] / "alembic.ini"
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -64,9 +63,7 @@ def _register_user(
         {"consent_type": "research_ml_disclaimer", "policy_version": "2026.1", "accepted": True},
     ]
     if include_coach_consent:
-        consents.append(
-            {"consent_type": "ai_coach_disclaimer", "policy_version": "2026.1", "accepted": True}
-        )
+        consents.append({"consent_type": "ai_coach_disclaimer", "policy_version": "2026.1", "accepted": True})
     resp = client.post(
         "/api/v1/auth/register",
         json={
@@ -104,7 +101,10 @@ def test_coach_consent_enforcement_and_cross_user_isolation(tmp_path: Path) -> N
         assert conv.json()["pathway_mode"] == "adult_assessment"
 
         # Bob cannot view or message Alice's conversation -> 404 NOT_FOUND
-        assert client.get(f"/api/v1/coach/conversations/{conv_id}/messages", headers=headers_b).status_code == 404
+        assert (
+            client.get(f"/api/v1/coach/conversations/{conv_id}/messages", headers=headers_b).status_code
+            == 404
+        )
         assert (
             client.post(
                 f"/api/v1/coach/conversations/{conv_id}/messages",
@@ -137,10 +137,27 @@ def test_coach_grounded_reply_citations_pii_minimization_and_emergency_short_cir
                 json={
                     "include_local_shap": True,
                     "inputs": {
-                        "Smoker": 0, "PhysActivity": 1, "Fruits": 1, "Veggies": 1, "HvyAlcoholConsump": 0,
-                        "HighBP": 1, "HighChol": 0, "CholCheck": 1, "Stroke": 0, "HeartDiseaseorAttack": 0,
-                        "GenHlth": 3, "MentHlth": 2, "PhysHlth": 0, "DiffWalk": 0, "AnyHealthcare": 1,
-                        "NoDocbcCost": 0, "BMI": 28, "Age": 7, "Sex": 0, "Education": 5, "Income": 6,
+                        "Smoker": 0,
+                        "PhysActivity": 1,
+                        "Fruits": 1,
+                        "Veggies": 1,
+                        "HvyAlcoholConsump": 0,
+                        "HighBP": 1,
+                        "HighChol": 0,
+                        "CholCheck": 1,
+                        "Stroke": 0,
+                        "HeartDiseaseorAttack": 0,
+                        "GenHlth": 3,
+                        "MentHlth": 2,
+                        "PhysHlth": 0,
+                        "DiffWalk": 0,
+                        "AnyHealthcare": 1,
+                        "NoDocbcCost": 0,
+                        "BMI": 28,
+                        "Age": 7,
+                        "Sex": 0,
+                        "Education": 5,
+                        "Income": 6,
                     },
                 },
             )
@@ -197,7 +214,9 @@ def test_coach_grounded_reply_citations_pii_minimization_and_emergency_short_cir
         assert len(stub.calls) == pre_calls
 
         # 4. Post-LLM safety filter blocks unsafe dosing / diagnosis reply
-        app.state.llm_client = _StubLLMClient("You should stop taking metformin and increase your insulin immediately.")
+        app.state.llm_client = _StubLLMClient(
+            "You should stop taking metformin and increase your insulin immediately."
+        )
         filtered = client.post(
             f"/api/v1/coach/conversations/{conv_id}/messages",
             headers=headers,

@@ -7,9 +7,6 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from fastapi import APIRouter, Depends
-from fastapi.testclient import TestClient
-
 from app.api.dependencies.auth import (
     AuthenticatedUser,
     CoachAuthorizedUser,
@@ -18,6 +15,8 @@ from app.api.dependencies.auth import (
 )
 from app.core.config import Settings
 from app.main import create_app
+from fastapi import APIRouter, Depends
+from fastapi.testclient import TestClient
 
 ALEMBIC_INI_PATH = Path(__file__).resolve().parents[1] / "alembic.ini"
 
@@ -125,9 +124,7 @@ def test_ml_gate_enforces_consent_grant_and_revocation_in_real_time(tmp_path: Pa
             email="consent.gate@example.edu",
             is_adult=True,
             care_status="none",
-            consents=[
-                {"consent_type": "privacy_policy", "policy_version": "2026.1", "accepted": True}
-            ],
+            consents=[{"consent_type": "privacy_policy", "policy_version": "2026.1", "accepted": True}],
         )
 
         blocked = client.get("/api/v1/_test-probes/ml-gate", headers=headers)
@@ -167,9 +164,7 @@ def test_coach_gate_requires_ai_coach_disclaimer_and_routes_pathway(tmp_path: Pa
             email="coach.unsure@example.edu",
             is_adult=True,
             care_status="unsure",
-            consents=[
-                {"consent_type": "privacy_policy", "policy_version": "2026.1", "accepted": True}
-            ],
+            consents=[{"consent_type": "privacy_policy", "policy_version": "2026.1", "accepted": True}],
         )
 
         blocked = client.get("/api/v1/_test-probes/coach-gate", headers=headers)

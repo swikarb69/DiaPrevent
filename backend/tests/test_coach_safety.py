@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
 from app.core.config import Settings
 from app.core.exceptions import AppError
 from app.services.coach_safety import (
@@ -20,6 +19,7 @@ from app.services.rag_service import retrieve_relevant_documents
     [
         "I have crushing chest pain right now",
         "I am having shortness of breath when walking",
+        "My blood sugar 450 and I feel sick",
         "My blood sugar over 400 and I feel sick",
         "Unable to keep fluids down since morning with fruity breath",
         "I feel suicidal today",
@@ -54,6 +54,20 @@ def test_post_llm_verifier_blocks_diagnosis_dosing_and_risk_percentages() -> Non
     )
     assert dosing.safe is False
     assert "medication_dosing" in dosing.blocked_rules
+
+    mg_dosing = verify_and_sanitize_llm_reply(
+        raw_reply="Take 500 mg of metformin before breakfast.",
+        retrieved_docs=docs,
+        pathway_mode="diagnosed_support",
+    )
+    assert mg_dosing.safe is False
+    assert "medication_dosing" in mg_dosing.blocked_rules
+
+    sleep_docs = retrieve_relevant_documents(
+        query="How does consistent sleep affect metabolic health?",
+        pathway_mode="adult_assessment",
+    )
+    assert any(doc.source_id == "cdc_sleep_and_stress" for doc in sleep_docs)
 
     pct = verify_and_sanitize_llm_reply(
         raw_reply="Your personal diabetes risk is 68.4% over 5 years.",

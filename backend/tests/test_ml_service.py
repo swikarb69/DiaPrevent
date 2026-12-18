@@ -7,8 +7,6 @@ import shutil
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.core.config import Settings
 from app.core.exceptions import AppError
 from app.main import create_app
@@ -18,6 +16,7 @@ from app.services.ml_service import (
     MLInferenceService,
     classify_operating_points,
 )
+from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REAL_MODEL_DIR = REPO_ROOT / "artifacts" / "phase3" / "xgboost" / "primary" / "C"
@@ -79,9 +78,7 @@ def test_operating_point_classification_boundaries() -> None:
 def test_missing_or_corrupt_bundle_fails_closed_and_readiness_returns_503(tmp_path: Path) -> None:
     """Configured missing or tampered model artifacts fail closed with 503 readiness and inference."""
     missing_dir = tmp_path / "does_not_exist"
-    app_missing = create_app(
-        Settings(_env_file=None, APP_ENV="test", MODEL_BUNDLE_DIR=str(missing_dir))
-    )
+    app_missing = create_app(Settings(_env_file=None, APP_ENV="test", MODEL_BUNDLE_DIR=str(missing_dir)))
     with TestClient(app_missing) as client:
         assert client.get("/health/live").status_code == 200
         ready = client.get("/health/ready")

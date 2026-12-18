@@ -6,13 +6,12 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from fastapi.testclient import TestClient
-from sqlalchemy import select
-
 from app.core.config import Settings
 from app.db.models.audit import AuditEvent
 from app.db.models.auth import User, UserConsent, UserProfile
 from app.main import create_app
+from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 ALEMBIC_INI_PATH = Path(__file__).resolve().parents[1] / "alembic.ini"
 
@@ -43,9 +42,7 @@ def _register_and_auth_headers(
     consents: list[dict[str, object]] | None = None,
 ) -> tuple[str, dict[str, str]]:
     if consents is None:
-        consents = [
-            {"consent_type": "privacy_policy", "policy_version": "2026.1", "accepted": True}
-        ]
+        consents = [{"consent_type": "privacy_policy", "policy_version": "2026.1", "accepted": True}]
     resp = client.post(
         "/api/v1/auth/register",
         json={
@@ -253,9 +250,7 @@ def test_privacy_export_and_account_deletion_cascade(tmp_path: Path) -> None:
 
         # Zero orphaned profiles/consents for deleted user
         deleted_events = (
-            session.execute(
-                select(AuditEvent).where(AuditEvent.event_type == "account_deleted")
-            )
+            session.execute(select(AuditEvent).where(AuditEvent.event_type == "account_deleted"))
             .scalars()
             .all()
         )

@@ -7,10 +7,9 @@ import logging
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
-
 from app.core.config import Settings, get_settings, mask_database_url
 from app.core.logging import StructuredJsonFormatter, reset_request_id, sanitize_log_mapping, set_request_id
+from pydantic import ValidationError
 
 
 def test_settings_safe_defaults() -> None:
@@ -36,16 +35,18 @@ def test_settings_loads_isolated_env_and_comma_cors(monkeypatch: pytest.MonkeyPa
     """Environment overrides and `.env` files load cleanly without modifying source files."""
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "\n".join([
-            "APP_NAME=DiaPrevent Test",
-            "APP_ENV=staging",
-            "APP_VERSION=0.2.0",
-            "API_V1_PREFIX=/api/v2/",
-            "PORT=9001",
-            "LOG_LEVEL=debug",
-            "JWT_SECRET_KEY=" + ("S" * 40),
-            "CORS_ALLOWED_ORIGINS=https://app.example.edu, http://localhost:3000/",
-        ]),
+        "\n".join(
+            [
+                "APP_NAME=DiaPrevent Test",
+                "APP_ENV=staging",
+                "APP_VERSION=0.2.0",
+                "API_V1_PREFIX=/api/v2/",
+                "PORT=9001",
+                "LOG_LEVEL=debug",
+                "JWT_SECRET_KEY=" + ("S" * 40),
+                "CORS_ALLOWED_ORIGINS=https://app.example.edu, http://localhost:3000/",
+            ]
+        ),
         encoding="utf-8",
     )
 
@@ -148,6 +149,8 @@ def test_database_url_normalization_and_credential_masking() -> None:
 
     from app.core.logging import redact_sensitive_text
 
-    scrubbed = redact_sensitive_text("Failed on postgresql+psycopg://alice:SuperSecret99@db.example.internal:5432/diaprevent")
+    scrubbed = redact_sensitive_text(
+        "Failed on postgresql+psycopg://alice:SuperSecret99@db.example.internal:5432/diaprevent"
+    )
     assert "SuperSecret99" not in scrubbed
     assert "[REDACTED]" in scrubbed

@@ -10,11 +10,10 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import inspect, text
-
 from app.core.config import Settings
 from app.db.models import MVP_TABLE_NAMES
 from app.db.session import DatabaseManager
+from sqlalchemy import inspect, text
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ALEMBIC_INI_PATH = BACKEND_DIR / "alembic.ini"

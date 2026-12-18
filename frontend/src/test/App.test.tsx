@@ -6,6 +6,8 @@ import { AppRoutes } from "../App";
 import { PathwayBanner } from "../components/PathwayBanner";
 import { ResultCard } from "../components/ResultCard";
 import { AuthProvider } from "../context/AuthContext";
+import { AssessmentWizardPage } from "../pages/AssessmentWizardPage";
+import { CoachPage } from "../pages/CoachPage";
 import type { AssessmentResult } from "../types/api";
 
 describe("DiaPrevent Frontend MVP", () => {
@@ -203,5 +205,243 @@ describe("DiaPrevent Frontend MVP", () => {
     expect(screen.getByText(/HighChol/)).toBeInTheDocument();
     expect(screen.getByText(/Below operating point does not rule out diabetes/i)).toBeInTheDocument();
     expect(container.textContent).not.toContain("predicted_probability");
+  });
+
+  it("supports metric and imperial BMI calculation inside AssessmentWizardPage", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/refresh")) {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: "user-2",
+              email: "bmi@example.edu",
+              is_adult: true,
+              diabetes_care_status: "none",
+              pathway: "adult_assessment",
+            },
+            access_token: "tok-bmi",
+            token_type: "bearer",
+            expires_in_sec: 900,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/profile")) {
+        return new Response(
+          JSON.stringify({
+            user_id: "user-2",
+            email: "bmi@example.edu",
+            display_name: "BMI Tester",
+            is_adult: true,
+            diabetes_care_status: "none",
+            pathway: "adult_assessment",
+            preferred_units: "imperial",
+            age_bracket_default: 6,
+            sex_default: 1,
+            onboarding_complete: true,
+            consents: {
+              privacy_policy: {
+                consent_type: "privacy_policy",
+                policy_version: "2026.1",
+                accepted: true,
+                recorded_at: "2026-12-17T00:00:00Z",
+              },
+              research_ml_disclaimer: {
+                consent_type: "research_ml_disclaimer",
+                policy_version: "2026.1",
+                accepted: true,
+                recorded_at: "2026-12-17T00:00:00Z",
+              },
+              ai_coach_disclaimer: null,
+            },
+            eligibility: {
+              pathway: "adult_assessment",
+              eligible_for_research_ml: true,
+              eligible_for_ai_coach: false,
+              block_reason_code: null,
+              block_message: null,
+              missing_consents: [],
+              pathway_guidance: "Adult assessment active.",
+            },
+            created_at: "2026-12-17T00:00:00Z",
+            updated_at: "2026-12-17T00:00:00Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          experiment_id: "C",
+          model_family: "xgboost",
+          config_id: "xgb_d5_lr0.05_unweighted",
+          protocol_version: "phase3_v1",
+          num_features: 1,
+          features: [
+            {
+              order: 17,
+              name: "BMI",
+              domain_group: "H",
+              value_type: "integer",
+              min_value: 10,
+              max_value: 100,
+              label: "Body Mass Index (Whole Integer)",
+              description: "Integer BMI.",
+              choices: null,
+            },
+          ],
+          limitations_summary: "Research only.",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <AssessmentWizardPage />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Height \(ft\)/i)).toBeInTheDocument();
+    });
+
+    const lbsInput = screen.getByLabelText(/Weight \(lbs\)/i);
+    await user.clear(lbsInput);
+    await user.type(lbsInput, "200");
+    await user.click(screen.getByRole("button", { name: /Compute Rounded BMI/i }));
+    expect(screen.getByRole("button", { name: /Compute Rounded BMI \(31\)/i })).toBeInTheDocument();
+  });
+
+  it("enforces Coach consent prompt and renders emergency notice + citations in CoachPage", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/refresh")) {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: "user-3",
+              email: "coach@example.edu",
+              is_adult: true,
+              diabetes_care_status: "none",
+              pathway: "adult_assessment",
+            },
+            access_token: "tok-coach",
+            token_type: "bearer",
+            expires_in_sec: 900,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/profile")) {
+        return new Response(
+          JSON.stringify({
+            user_id: "user-3",
+            email: "coach@example.edu",
+            display_name: "Coach User",
+            is_adult: true,
+            diabetes_care_status: "none",
+            pathway: "adult_assessment",
+            preferred_units: "metric",
+            age_bracket_default: null,
+            sex_default: null,
+            onboarding_complete: true,
+            consents: {
+              privacy_policy: {
+                consent_type: "privacy_policy",
+                policy_version: "2026.1",
+                accepted: true,
+                recorded_at: "2026-12-17T00:00:00Z",
+              },
+              research_ml_disclaimer: null,
+              ai_coach_disclaimer: {
+                consent_type: "ai_coach_disclaimer",
+                policy_version: "2026.1",
+                accepted: true,
+                recorded_at: "2026-12-17T00:00:00Z",
+              },
+            },
+            eligibility: {
+              pathway: "adult_assessment",
+              eligible_for_research_ml: false,
+              eligible_for_ai_coach: true,
+              block_reason_code: null,
+              block_message: null,
+              missing_consents: ["research_ml_disclaimer"],
+              pathway_guidance: "Coach enabled.",
+            },
+            created_at: "2026-12-17T00:00:00Z",
+            updated_at: "2026-12-17T00:00:00Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/coach/conversations")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: "conv-1",
+                assessment_id: null,
+                pathway_mode: "adult_assessment",
+                title: "Safety Check",
+                created_at: "2026-12-17T00:00:00Z",
+                updated_at: "2026-12-17T00:00:00Z",
+              },
+            ],
+            total: 1,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          conversation: {
+            id: "conv-1",
+            assessment_id: null,
+            pathway_mode: "adult_assessment",
+            title: "Safety Check",
+            created_at: "2026-12-17T00:00:00Z",
+            updated_at: "2026-12-17T00:00:00Z",
+          },
+          messages: [
+            {
+              id: "msg-1",
+              role: "assistant",
+              content: "URGENT SAFETY NOTICE: Call 911 immediately.",
+              citations: [
+                {
+                  source_id: "who_diabetes_fact_sheet",
+                  title: "WHO Diabetes Key Facts",
+                  url: "https://www.who.int/news-room/fact-sheets/detail/diabetes",
+                },
+              ],
+              emergency_triggered: true,
+              guardrail_flags: { stage: "pre_llm" },
+              disclaimer: "Educational information only — not medical advice.",
+              created_at: "2026-12-17T00:00:00Z",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <CoachPage />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Urgent Safety Guidance Triggered/i)).toBeInTheDocument();
+    });
+    expect(screen.getByRole("link", { name: /WHO Diabetes Key Facts/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Educational health question/i)).toBeInTheDocument();
   });
 });

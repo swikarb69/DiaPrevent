@@ -9,9 +9,6 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from fastapi.testclient import TestClient
-from sqlalchemy import select
-
 from app.core.config import Settings
 from app.db.models.assessment import AssessmentResult
 from app.main import create_app
@@ -19,6 +16,8 @@ from app.services.ml_service import (
     EXPECTED_MODEL_JOBLIB_SHA256,
     MLInferenceService,
 )
+from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 ALEMBIC_INI_PATH = Path(__file__).resolve().parents[1] / "alembic.ini"
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -288,18 +287,46 @@ def test_assessment_enforces_cohort_gates_and_rate_limit(tmp_path: Path) -> None
         minor_headers = _register_user(client, email="minor@example.edu", is_adult=False)
         unsure_headers = _register_user(client, email="unsure@example.edu", care_status="unsure")
         prediab_headers = _register_user(client, email="pre@example.edu", care_status="prediabetes")
-        noconsent_headers = _register_user(
-            client, email="noconsent@example.edu", include_ml_consent=False
+        noconsent_headers = _register_user(client, email="noconsent@example.edu", include_ml_consent=False)
+
+        assert (
+            client.post(
+                "/api/v1/assessments", headers=minor_headers, json={"inputs": _valid_inputs()}
+            ).json()["error"]["code"]
+            == "PEDIATRIC_ASSESSMENT_BLOCKED"
+        )
+        assert (
+            client.post(
+                "/api/v1/assessments", headers=unsure_headers, json={"inputs": _valid_inputs()}
+            ).json()["error"]["code"]
+            == "CARE_STATUS_CLARIFICATION_REQUIRED"
+        )
+        assert (
+            client.post(
+                "/api/v1/assessments", headers=prediab_headers, json={"inputs": _valid_inputs()}
+            ).json()["error"]["code"]
+            == "KNOWN_PREDIABETES_PATHWAY"
+        )
+        assert (
+            client.post(
+                "/api/v1/assessments", headers=noconsent_headers, json={"inputs": _valid_inputs()}
+            ).json()["error"]["code"]
+            == "MISSING_REQUIRED_CONSENT"
         )
 
-        assert client.post("/api/v1/assessments", headers=minor_headers, json={"inputs": _valid_inputs()}).json()["error"]["code"] == "PEDIATRIC_ASSESSMENT_BLOCKED"
-        assert client.post("/api/v1/assessments", headers=unsure_headers, json={"inputs": _valid_inputs()}).json()["error"]["code"] == "CARE_STATUS_CLARIFICATION_REQUIRED"
-        assert client.post("/api/v1/assessments", headers=prediab_headers, json={"inputs": _valid_inputs()}).json()["error"]["code"] == "KNOWN_PREDIABETES_PATHWAY"
-        assert client.post("/api/v1/assessments", headers=noconsent_headers, json={"inputs": _valid_inputs()}).json()["error"]["code"] == "MISSING_REQUIRED_CONSENT"
-
         ok_headers = _register_user(client, email="ratelimit@example.edu")
-        assert client.post("/api/v1/assessments", headers=ok_headers, json={"inputs": _valid_inputs()}).status_code == 201
-        assert client.post("/api/v1/assessments", headers=ok_headers, json={"inputs": _valid_inputs()}).status_code == 201
+        assert (
+            client.post(
+                "/api/v1/assessments", headers=ok_headers, json={"inputs": _valid_inputs()}
+            ).status_code
+            == 201
+        )
+        assert (
+            client.post(
+                "/api/v1/assessments", headers=ok_headers, json={"inputs": _valid_inputs()}
+            ).status_code
+            == 201
+        )
         blocked = client.post("/api/v1/assessments", headers=ok_headers, json={"inputs": _valid_inputs()})
         assert blocked.status_code == 429
         assert blocked.json()["error"]["code"] == "RATE_LIMITED"

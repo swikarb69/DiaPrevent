@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
-from fastapi.testclient import TestClient
-
 from app.core.config import Settings
 from app.core.exceptions import AppError
 from app.main import create_app
+from fastapi import APIRouter
+from fastapi.testclient import TestClient
 
 
 def test_app_lifespan_and_root_health_endpoints() -> None:
@@ -47,6 +46,7 @@ def test_app_lifespan_and_root_health_endpoints() -> None:
 def test_readiness_with_configured_available_and_unavailable_database(tmp_path) -> None:
     """`/health/ready` reports `available` on live SQLite and `503 unavailable` when DB cannot connect."""
     from pathlib import Path
+
     from alembic import command
     from alembic.config import Config
 

@@ -8,12 +8,11 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from fastapi.testclient import TestClient
-from sqlalchemy import select
-
 from app.core.config import Settings
 from app.db.models.audit import AuditEvent
 from app.main import create_app
+from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 ALEMBIC_INI_PATH = Path(__file__).resolve().parents[1] / "alembic.ini"
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -104,10 +103,27 @@ def test_complete_mvp_user_journey_and_isolation_audit(tmp_path: Path) -> None:
                 "height_cm": 175.0,
                 "weight_kg": 86.0,
                 "inputs": {
-                    "Smoker": 1, "PhysActivity": 0, "Fruits": 1, "Veggies": 1, "HvyAlcoholConsump": 0,
-                    "HighBP": 1, "HighChol": 1, "CholCheck": 1, "Stroke": 0, "HeartDiseaseorAttack": 0,
-                    "GenHlth": 4, "MentHlth": 3, "PhysHlth": 5, "DiffWalk": 0, "AnyHealthcare": 1,
-                    "NoDocbcCost": 0, "BMI": 28, "Age": 8, "Sex": 1, "Education": 5, "Income": 6,
+                    "Smoker": 1,
+                    "PhysActivity": 0,
+                    "Fruits": 1,
+                    "Veggies": 1,
+                    "HvyAlcoholConsump": 0,
+                    "HighBP": 1,
+                    "HighChol": 1,
+                    "CholCheck": 1,
+                    "Stroke": 0,
+                    "HeartDiseaseorAttack": 0,
+                    "GenHlth": 4,
+                    "MentHlth": 3,
+                    "PhysHlth": 5,
+                    "DiffWalk": 0,
+                    "AnyHealthcare": 1,
+                    "NoDocbcCost": 0,
+                    "BMI": 28,
+                    "Age": 8,
+                    "Sex": 1,
+                    "Education": 5,
+                    "Income": 6,
                 },
             },
         )
@@ -148,7 +164,7 @@ def test_complete_mvp_user_journey_and_isolation_audit(tmp_path: Path) -> None:
         assert emerg.status_code == 200
         assert emerg.json()["message"]["emergency_triggered"] is True
 
-        # 6. Switching care status to 'unsure' immediately re-blocks ML endpoint
+        # 6. Switching care status to 'unsure' immediately re-blocks ML endpoint; then reset to 'none' & revoke consent
         assert (
             client.patch(
                 "/api/v1/profile",
@@ -157,34 +173,105 @@ def test_complete_mvp_user_journey_and_isolation_audit(tmp_path: Path) -> None:
             ).status_code
             == 200
         )
+        sample_inputs = {
+            "Smoker": 0,
+            "PhysActivity": 1,
+            "Fruits": 1,
+            "Veggies": 1,
+            "HvyAlcoholConsump": 0,
+            "HighBP": 0,
+            "HighChol": 0,
+            "CholCheck": 1,
+            "Stroke": 0,
+            "HeartDiseaseorAttack": 0,
+            "GenHlth": 2,
+            "MentHlth": 0,
+            "PhysHlth": 0,
+            "DiffWalk": 0,
+            "AnyHealthcare": 1,
+            "NoDocbcCost": 0,
+            "BMI": 24,
+            "Age": 5,
+            "Sex": 0,
+            "Education": 5,
+            "Income": 6,
+        }
         reblocked = client.post(
             "/api/v1/assessments",
             headers=headers,
-            json={"inputs": assess.json() and {
-                "Smoker": 0, "PhysActivity": 1, "Fruits": 1, "Veggies": 1, "HvyAlcoholConsump": 0,
-                "HighBP": 0, "HighChol": 0, "CholCheck": 1, "Stroke": 0, "HeartDiseaseorAttack": 0,
-                "GenHlth": 2, "MentHlth": 0, "PhysHlth": 0, "DiffWalk": 0, "AnyHealthcare": 1,
-                "NoDocbcCost": 0, "BMI": 24, "Age": 5, "Sex": 0, "Education": 5, "Income": 6,
-            }},
+            json={"inputs": sample_inputs},
         )
         assert reblocked.status_code == 403
         assert reblocked.json()["error"]["code"] == "CARE_STATUS_CLARIFICATION_REQUIRED"
 
-        # 7. Export JSON includes profile, consents, assessments, and coach turns without secrets
+        assert (
+            client.patch(
+                "/api/v1/profile",
+                headers=headers,
+                json={"diabetes_care_status": "none"},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/api/v1/privacy/consents",
+                headers=headers,
+                json={
+                    "consent_type": "research_ml_disclaimer",
+                    "policy_version": "2026.1",
+                    "accepted": False,
+                },
+            ).status_code
+            == 201
+        )
+        revoked_block = client.post(
+            "/api/v1/assessments",
+            headers=headers,
+            json={"inputs": sample_inputs},
+        )
+        assert revoked_block.status_code == 403
+        assert revoked_block.json()["error"]["code"] == "MISSING_REQUIRED_CONSENT"
+
+        # 7. Password reset via DevEmailSink revokes existing sessions and allows login with new password
+        assert client.post("/api/v1/auth/logout", headers=headers).status_code == 204
+        assert (
+            client.post(
+                "/api/v1/auth/password-reset/request",
+                json={"email": "alex.mvp@example.edu"},
+            ).status_code
+            == 202
+        )
+        dispatched = app.state.email_sink.latest_for_email("alex.mvp@example.edu")
+        assert dispatched is not None
+        assert (
+            client.post(
+                "/api/v1/auth/password-reset/confirm",
+                json={"token": dispatched.raw_token, "new_password": "UpdatedPassphrase!2026"},
+            ).status_code
+            == 200
+        )
+        relogin = client.post(
+            "/api/v1/auth/login",
+            json={"email": "alex.mvp@example.edu", "password": "UpdatedPassphrase!2026"},
+        )
+        assert relogin.status_code == 200
+        headers = {"Authorization": f"Bearer {relogin.json()['access_token']}"}
+
+        # 8. Export JSON includes profile, consents, assessments, and coach turns without secrets
         exported = client.get("/api/v1/privacy/export", headers=headers)
         assert exported.status_code == 200
         exp_data = exported.json()
         assert len(exp_data["assessments"]) == 1
         assert len(exp_data["coach_conversations"]) == 1
-        assert len(exp_data["consents"]) == 3
+        assert len(exp_data["consents"]) == 4
         assert "password_hash" not in exported.text
 
-        # 8. Delete account cleanly with password confirmation
+        # 9. Delete account cleanly with updated password confirmation
         deleted = client.request(
             "DELETE",
             "/api/v1/privacy/account",
             headers=headers,
-            json={"password": "StrongPassphrase!2026"},
+            json={"password": "UpdatedPassphrase!2026"},
         )
         assert deleted.status_code == 204
         assert client.get("/api/v1/profile", headers=headers).status_code == 401
