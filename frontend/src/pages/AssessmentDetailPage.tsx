@@ -1,10 +1,27 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { ArrowLeft, MessageSquareHeart } from "lucide-react";
-import { ApiRequestError } from "../api/client";
 import { ResultCard } from "../components/ResultCard";
+import { LoadingBlock, StateNotice } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import type { AssessmentCreateResponse, AssessmentDetailResponse } from "../types/api";
+import {
+  BRFSS_AGE_LABELS,
+  BRFSS_GENHLTH_LABELS,
+  formatApiErrorMessage,
+} from "../utils/labels";
+
+function formatInputValue(key: string, val: number): string {
+  if (key === "Age") {
+    const label = BRFSS_AGE_LABELS[String(val)];
+    return label ? `${val} (${label})` : String(val);
+  }
+  if (key === "GenHlth") {
+    const label = BRFSS_GENHLTH_LABELS[String(val)];
+    return label ? `${val} (${label})` : String(val);
+  }
+  return String(val);
+}
 
 export function AssessmentDetailPage() {
   const { assessmentId } = useParams<{ assessmentId: string }>();
@@ -16,6 +33,22 @@ export function AssessmentDetailPage() {
   const [detail, setDetail] = useState<AssessmentDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const loadDetail = useCallback(async () => {
+    if (!assessmentId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await authorizedRequest<AssessmentDetailResponse>(
+        `/assessments/${assessmentId}`
+      );
+      setDetail(res);
+    } catch (err) {
+      setError(formatApiErrorMessage(err, "Could not load saved assessment."));
+    } finally {
+      setLoading(false);
+    }
+  }, [assessmentId, authorizedRequest]);
 
   useEffect(() => {
     let active = true;
@@ -30,7 +63,7 @@ export function AssessmentDetailPage() {
         }
       } catch (err) {
         if (active) {
-          setError(err instanceof ApiRequestError ? err.message : "Could not load assessment.");
+          setError(formatApiErrorMessage(err, "Could not load saved assessment."));
         }
       } finally {
         if (active) {
@@ -44,18 +77,18 @@ export function AssessmentDetailPage() {
   }, [assessmentId, authorizedRequest]);
 
   if (loading && !initialCreated) {
-    return <p className="text-sm text-slate-600">Loading saved assessment...</p>;
+    return <LoadingBlock label="Loading saved assessment and SHAP factors..." />;
   }
 
   if (error) {
     return (
       <div className="space-y-4">
-        <Link to="/dashboard" className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700">
-          <ArrowLeft className="h-4 w-4" /> Back to Dashboard
+        <Link to="/dashboard" className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to Dashboard
         </Link>
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+        <StateNotice tone="error" onRetry={loadDetail}>
           {error}
-        </div>
+        </StateNotice>
       </div>
     );
   }
@@ -66,15 +99,18 @@ export function AssessmentDetailPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <Link to="/dashboard" className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline">
-          <ArrowLeft className="h-4 w-4" /> Back to Dashboard
+        <Link
+          to="/dashboard"
+          className="inline-flex min-h-[38px] items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to Dashboard
         </Link>
         <Link
           to="/coach"
           state={{ assessmentId }}
-          className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+          className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
         >
-          <MessageSquareHeart className="h-4 w-4" />
+          <MessageSquareHeart className="h-4 w-4" aria-hidden="true" />
           Discuss Educational Next Steps with AI Coach
         </Link>
       </div>
@@ -82,21 +118,26 @@ export function AssessmentDetailPage() {
       <ResultCard result={activeResult} />
 
       {detail && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <section className="dp-card p-6">
           <h3 className="text-base font-semibold text-slate-900">Saved Survey Input Snapshot</h3>
-          <p className="mt-1 text-xs text-slate-500">
-            Submitted {new Date(detail.created_at).toLocaleString()} &bull; Artifact SHA-256:{" "}
-            <code className="break-all">{detail.result.artifact_sha256}</code>
+          <p className="mt-1 text-xs leading-relaxed text-slate-600">
+            Submitted {new Date(detail.created_at).toLocaleString()}
+            {detail.height_cm && detail.weight_kg
+              ? ` • Recorded Height/Weight: ${detail.height_cm} cm / ${detail.weight_kg} kg (BMI ${detail.bmi_used})`
+              : ` • BMI ${detail.bmi_used}`}{" "}
+            &bull; Artifact SHA-256: <code className="break-all">{detail.result.artifact_sha256}</code>
           </p>
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-6">
+          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4 md:grid-cols-6">
             {Object.entries(detail.inputs).map(([key, val]) => (
               <div key={key} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
                 <div className="text-[11px] font-medium text-slate-500">{key}</div>
-                <div className="tabular-nums text-sm font-semibold text-slate-900">{val}</div>
+                <div className="tabular-nums text-sm font-semibold text-slate-900">
+                  {formatInputValue(key, val)}
+                </div>
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
     </div>
   );
