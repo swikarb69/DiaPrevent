@@ -103,9 +103,10 @@ def test_alembic_offline_postgresql_sql_generation(capsys: pytest.CaptureFixture
 def test_alembic_raises_clearly_when_database_url_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     """Running Alembic without sqlalchemy.url or DATABASE_URL fails clearly without guessing."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("DATABASE_URL_UNPOOLED", raising=False)
     cfg = Config(str(ALEMBIC_INI_PATH))
     cfg.set_main_option("sqlalchemy.url", "")
-    with pytest.raises(RuntimeError, match="DATABASE_URL must be configured"):
+    with pytest.raises(RuntimeError, match="DATABASE_URL or DATABASE_URL_UNPOOLED must be configured"):
         command.upgrade(cfg, "head")
 
 

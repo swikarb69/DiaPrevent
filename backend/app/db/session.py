@@ -24,6 +24,14 @@ def _enable_sqlite_foreign_keys(dbapi_connection: Any, _connection_record: Any) 
     cursor.close()
 
 
+def normalize_postgres_driver_url(database_url: str) -> str:
+    """Normalize `postgres://` or `postgresql://` URLs to use `psycopg` v3 cleanly."""
+    parsed = make_url(database_url)
+    if parsed.get_backend_name() == "postgresql" and parsed.drivername in {"postgresql", "postgres"}:
+        parsed = parsed.set(drivername="postgresql+psycopg")
+    return parsed.render_as_string(hide_password=False)
+
+
 def create_db_engine(
     database_url: str,
     *,
@@ -34,7 +42,8 @@ def create_db_engine(
     pool_recycle: int = 300,
 ) -> Engine:
     """Create a configured SQLAlchemy Engine without eagerly opening a DB connection."""
-    parsed = make_url(database_url)
+    normalized_url = normalize_postgres_driver_url(database_url)
+    parsed = make_url(normalized_url)
     backend = parsed.get_backend_name()
 
     if backend == "sqlite":
@@ -44,12 +53,12 @@ def create_db_engine(
         }
         if parsed.database in (None, "", ":memory:"):
             engine_kwargs["poolclass"] = StaticPool
-        engine = create_engine(database_url, **engine_kwargs)
+        engine = create_engine(normalized_url, **engine_kwargs)
         event.listen(engine, "connect", _enable_sqlite_foreign_keys)
         return engine
 
     return create_engine(
-        database_url,
+        normalized_url,
         echo=echo,
         pool_pre_ping=True,
         pool_size=pool_size,

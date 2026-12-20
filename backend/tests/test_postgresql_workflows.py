@@ -42,6 +42,8 @@ def _require_disposable_postgres_url() -> str:
     parsed = make_url(raw)
     if parsed.get_backend_name() != "postgresql":
         pytest.skip("DIAPREVENT_TEST_POSTGRES_URL must target PostgreSQL (never SQLite).")
+    if parsed.drivername in {"postgresql", "postgres"}:
+        parsed = parsed.set(drivername="postgresql+psycopg")
     return parsed.render_as_string(hide_password=False)
 
 

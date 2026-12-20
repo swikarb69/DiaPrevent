@@ -60,6 +60,7 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
     )
     DATABASE_URL: str | None = None
+    DATABASE_URL_UNPOOLED: str | None = None
     DB_POOL_SIZE: int = Field(default=5, ge=1, le=50)
     DB_MAX_OVERFLOW: int = Field(default=10, ge=0, le=100)
     DB_POOL_TIMEOUT: int = Field(default=30, ge=1, le=120)
@@ -273,7 +274,7 @@ class Settings(BaseSettings):
         stripped = raw.strip()
         return SecretStr(stripped) if stripped else None
 
-    @field_validator("DATABASE_URL", mode="before")
+    @field_validator("DATABASE_URL", "DATABASE_URL_UNPOOLED", mode="before")
     @classmethod
     def _validate_database_url(cls, value: object) -> str | None:
         if value is None:
