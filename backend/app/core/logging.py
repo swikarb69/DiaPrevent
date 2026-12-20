@@ -20,6 +20,7 @@ SENSITIVE_KEY_MARKERS = (
     "authorization",
     "cookie",
     "credential",
+    "smtp_username",
     "database_url",
     "db_url",
     "dsn",

@@ -89,6 +89,23 @@ def test_settings_loads_isolated_env_and_comma_cors(monkeypatch: pytest.MonkeyPa
         {"DATABASE_URL": "not-a-valid-db-url"},
         {"DB_POOL_SIZE": 0},
         {"DB_POOL_TIMEOUT": 0},
+        {"EMAIL_PROVIDER": "unknown"},
+        {
+            "APP_ENV": "production",
+            "EMAIL_PROVIDER": "dev",
+            "JWT_SECRET_KEY": "P" * 40,
+            "DATABASE_URL": "postgresql://u:p@h:5432/db",
+        },
+        {
+            "APP_ENV": "production",
+            "EMAIL_PROVIDER": "smtp",
+            "SMTP_USE_TLS": False,
+            "JWT_SECRET_KEY": "P" * 40,
+            "DATABASE_URL": "postgresql://u:p@h:5432/db",
+        },
+        {"FRONTEND_BASE_URL": "ftp://diaprevent.example"},
+        {"MODEL_BUNDLE_DOWNLOAD_URL": "http://insecure.example/bundle.tar.gz"},
+        {"MODEL_BUNDLE_ARCHIVE_SHA256": "short"},
     ],
 )
 def test_settings_rejects_invalid_configuration(kwargs: dict[str, object]) -> None:
@@ -154,3 +171,27 @@ def test_database_url_normalization_and_credential_masking() -> None:
     )
     assert "SuperSecret99" not in scrubbed
     assert "[REDACTED]" in scrubbed
+
+
+def test_phase6_email_and_bundle_settings_validation() -> None:
+    """SMTP, frontend base URL, and HTTPS bundle URL settings normalize and validate cleanly."""
+    cfg = Settings(
+        _env_file=None,
+        APP_ENV="production",
+        DATABASE_URL="postgresql://u:p@db.neon.tech:5432/neondb?sslmode=require",
+        JWT_SECRET_KEY="P" * 48,
+        CORS_ALLOWED_ORIGINS=["https://diaprevent-web.onrender.com"],
+        EMAIL_PROVIDER="smtp",
+        SMTP_HOST="smtp.gmail.com",
+        SMTP_PORT=587,
+        SMTP_USERNAME="diaprevent.mailer@gmail.com",
+        SMTP_PASSWORD="abcd efgh ijkl mnop",
+        SMTP_FROM_EMAIL="diaprevent.mailer@gmail.com",
+        SMTP_USE_TLS=True,
+        FRONTEND_BASE_URL="https://diaprevent-web.onrender.com/",
+        MODEL_BUNDLE_DOWNLOAD_URL="https://github.com/swikarb69/DiaPrevent/releases/download/v1/bundle.tar.gz",
+        MODEL_BUNDLE_ARCHIVE_SHA256="a" * 64,
+    )
+    assert cfg.FRONTEND_BASE_URL == "https://diaprevent-web.onrender.com"
+    assert cfg.MODEL_BUNDLE_ARCHIVE_SHA256 == "A" * 64
+    assert cfg.DB_POOL_RECYCLE_SECONDS == 300

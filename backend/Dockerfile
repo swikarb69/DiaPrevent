@@ -18,14 +18,18 @@ RUN pip install --no-cache-dir --upgrade pip \
 COPY app /app/app
 COPY alembic /app/alembic
 COPY alembic.ini /app/alembic.ini
+COPY scripts /app/scripts
 
-RUN chown -R diaprevent:diaprevent /app
+RUN sed -i 's/\r$//' /app/scripts/start.sh \
+    && chmod +x /app/scripts/start.sh \
+    && mkdir -p /app/bundle \
+    && chown -R diaprevent:diaprevent /app
 
 USER diaprevent
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD ["python", "-c", "import os, urllib.request; port = os.environ.get('PORT', '8000'); urllib.request.urlopen(f'http://127.0.0.1:{port}/health/live', timeout=3)"]
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["/bin/sh", "/app/scripts/start.sh"]

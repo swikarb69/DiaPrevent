@@ -13,6 +13,7 @@ import hashlib
 import json
 import shutil
 import sys
+import tarfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -178,14 +179,29 @@ def main() -> int:
         default=REPO_ROOT / "artifacts" / "bundle",
     )
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument(
+        "--package-tar",
+        type=Path,
+        default=None,
+        help="Optional output .tar.gz path bundling verified artifacts for cloud deployment.",
+    )
     args = parser.parse_args()
 
     result = build_bundle(
         source_model_dir=args.source_dir,
         train_csv_path=args.train_csv,
         output_dir=args.output_dir,
-        verify_only=args.verify_only,
+        verify_only=args.verify_only or (args.package_tar is not None),
     )
+    if args.package_tar is not None:
+        args.package_tar.parent.mkdir(parents=True, exist_ok=True)
+        bundle_files = ("model.joblib", "run_summary.json", "shap_background_100.npz", "bundle_manifest.json")
+        with tarfile.open(args.package_tar, "w:gz") as tf:
+            for name in sorted(bundle_files):
+                tf.add(args.output_dir / name, arcname=name)
+        result["archive_path"] = str(args.package_tar)
+        result["archive_sha256"] = compute_sha256(args.package_tar)
+        result["archive_size_bytes"] = args.package_tar.stat().st_size
     print(json.dumps(result, indent=2))
     return 0
 

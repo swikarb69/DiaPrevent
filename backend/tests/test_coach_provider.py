@@ -128,6 +128,45 @@ def test_gemini_and_ollama_clients_handle_valid_and_failure_responses(
     assert ollama.generate(system_prompt="sys", user_prompt="sleep?") == "Sleep supports metabolic health."
 
 
+def test_gemini_retries_transient_503_once_and_never_retries_429(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Gemini client retries once on transient 503/network error and fails immediately on 429 quota."""
+    gemini = GeminiLLMClient(
+        api_key="AIza-test-secret-key",
+        model="gemini-3.5-flash-lite",
+        base_url="https://generativelanguage.googleapis.com/v1beta",
+        timeout_seconds=5.0,
+    )
+
+    attempts = {"count": 0}
+
+    def _transient_then_ok(url: str, **_kwargs: Any) -> httpx.Response:
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            return httpx.Response(503, text="overloaded", request=httpx.Request("POST", url))
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "Recovered educational reply."}]}}]},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx, "post", _transient_then_ok)
+    assert gemini.generate(system_prompt="sys", user_prompt="hi") == "Recovered educational reply."
+    assert attempts["count"] == 2
+
+    quota_calls = {"count": 0}
+
+    def _quota_429(url: str, **_kwargs: Any) -> httpx.Response:
+        quota_calls["count"] += 1
+        return httpx.Response(429, text="quota exceeded", request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", _quota_429)
+    with pytest.raises(AppError) as exc_quota:
+        gemini.generate(system_prompt="sys", user_prompt="hi")
+    assert exc_quota.value.status_code == 503
+    assert "rate limit" in exc_quota.value.message.lower()
+    assert quota_calls["count"] == 1
+
+
 @pytest.mark.external_ai
 def test_live_external_llm_provider_e2e(tmp_path: Path) -> None:
     """Execute a genuine external LLM API call only when user supplies live credentials."""

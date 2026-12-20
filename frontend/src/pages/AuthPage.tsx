@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Eye, EyeOff, KeyRound, Lock, ShieldCheck } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { StateNotice } from "../components/ui";
@@ -50,8 +50,11 @@ const CARE_STATUS_OPTIONS: Array<{ value: CareStatus; label: string; hint: strin
 export function AuthPage() {
   const { login, register } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [mode, setMode] = useState<AuthMode>("login");
+  const [mode, setMode] = useState<AuthMode>(() =>
+    searchParams.get("mode") === "reset" ? "reset" : "login"
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -65,10 +68,17 @@ export function AuthPage() {
   const [coachConsentAccepted, setCoachConsentAccepted] = useState(false);
 
   // Password reset state
-  const [resetToken, setResetToken] = useState("");
+  const [resetToken, setResetToken] = useState(() => searchParams.get("token") ?? "");
   const [newPassword, setNewPassword] = useState("");
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Strip reset token/mode query parameters immediately so tokens do not persist in browser history.
+    if (searchParams.has("token") || searchParams.has("mode")) {
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

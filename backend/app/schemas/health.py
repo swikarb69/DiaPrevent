@@ -31,3 +31,19 @@ class ReadinessResponse(BaseModel):
     service: str
     version: str
     integrations: IntegrationReadinessState
+
+
+class OptionalServiceReadiness(BaseModel):
+    """Safe non-secret status of an optional external service integration."""
+
+    provider: str
+    status: Literal["available", "not_configured"]
+
+
+class IntegrationsStatusResponse(BaseModel):
+    """Complete non-secret integration status summary returned by `/health/integrations`."""
+
+    database: Literal["not_configured", "available", "unavailable"]
+    ml_inference: Literal["not_configured", "available", "unavailable"]
+    llm_coach: OptionalServiceReadiness
+    email_delivery: OptionalServiceReadiness

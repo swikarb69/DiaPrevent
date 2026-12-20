@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Protocol
+import time
+from typing import Literal, Protocol
 
 import httpx
 from fastapi import status
@@ -12,6 +13,9 @@ from app.core.config import Settings
 from app.core.exceptions import AppError
 
 logger = logging.getLogger("diaprevent.llm")
+
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+_TRANSIENT_HTTP_STATUSES = frozenset({502, 503, 504})
 
 
 class LLMClient(Protocol):
@@ -119,22 +123,72 @@ class GeminiLLMClient:
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {"temperature": 0.2, "maxOutputTokens": 500},
         }
-        try:
-            resp = httpx.post(url, headers=headers, json=payload, timeout=self._timeout)
-            resp.raise_for_status()
-            data = resp.json()
-            parts = data["candidates"][0]["content"]["parts"]
-            text = "".join(str(p.get("text", "")) for p in parts).strip()
-            if not text:
-                raise ValueError("Empty Gemini completion.")
-            return text
-        except Exception as exc:
-            logger.warning("Gemini LLM request failed", extra={"reason": type(exc).__name__})
-            raise AppError(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                code="LLM_UNAVAILABLE",
-                message="AI Health Coach provider is temporarily unavailable.",
-            ) from exc
+        max_attempts = 2
+        last_status: int | None = None
+        for attempt in range(max_attempts):
+            try:
+                resp = httpx.post(url, headers=headers, json=payload, timeout=self._timeout)
+                last_status = resp.status_code
+                if resp.status_code == 429:
+                    logger.warning(
+                        "Gemini LLM quota or rate limit exceeded",
+                        extra={"llm_provider": self.provider_name, "status_code": 429},
+                    )
+                    raise AppError(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        code="LLM_UNAVAILABLE",
+                        message=(
+                            "AI Health Coach free-tier rate limit was reached. "
+                            "Please wait a minute and try again."
+                        ),
+                    )
+                if resp.status_code in _TRANSIENT_HTTP_STATUSES and attempt + 1 < max_attempts:
+                    time.sleep(0.25)
+                    continue
+                resp.raise_for_status()
+                data = resp.json()
+                candidates = data.get("candidates")
+                if not isinstance(candidates, list) or not candidates:
+                    raise ValueError("Missing Gemini candidates.")
+                parts = candidates[0].get("content", {}).get("parts", [])
+                text = "".join(str(p.get("text", "")) for p in parts).strip()
+                if not text:
+                    raise ValueError("Empty Gemini completion.")
+                return text
+            except AppError:
+                raise
+            except httpx.TransportError as exc:
+                if attempt + 1 < max_attempts:
+                    time.sleep(0.25)
+                    continue
+                logger.warning(
+                    "Gemini LLM transport error",
+                    extra={"llm_provider": self.provider_name, "reason": type(exc).__name__},
+                )
+                raise AppError(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    code="LLM_UNAVAILABLE",
+                    message="AI Health Coach provider is temporarily unavailable.",
+                ) from exc
+            except Exception as exc:
+                logger.warning(
+                    "Gemini LLM request failed",
+                    extra={
+                        "llm_provider": self.provider_name,
+                        "reason": type(exc).__name__,
+                        "status_code": last_status,
+                    },
+                )
+                raise AppError(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    code="LLM_UNAVAILABLE",
+                    message="AI Health Coach provider is temporarily unavailable.",
+                ) from exc
+        raise AppError(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="LLM_UNAVAILABLE",
+            message="AI Health Coach provider is temporarily unavailable.",
+        )
 
 
 class OllamaLLMClient:
@@ -209,7 +263,14 @@ def build_llm_client(settings: Settings) -> LLMClient:
         )
     return GeminiLLMClient(
         api_key=api_key,
-        model=settings.LLM_MODEL or "gemini-2.5-flash",
+        model=settings.LLM_MODEL or DEFAULT_GEMINI_MODEL,
         base_url=settings.LLM_BASE_URL or "https://generativelanguage.googleapis.com/v1beta",
         timeout_seconds=settings.LLM_TIMEOUT_SECONDS,
     )
+
+
+def get_llm_client_status(llm_client: LLMClient | None) -> tuple[str, Literal["available", "not_configured"]]:
+    """Return safe `(provider, readiness_state)` metadata without exposing credentials."""
+    if llm_client is None or isinstance(llm_client, UnconfiguredLLMClient):
+        return ("none", "not_configured")
+    return (llm_client.provider_name, "available")

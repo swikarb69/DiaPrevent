@@ -177,3 +177,33 @@ def test_centralized_error_envelope_consistency() -> None:
         assert err_500["code"] == "INTERNAL_SERVER_ERROR"
         assert err_500["details"] is None
         assert "sensitive internal detail" not in r_500.text
+
+
+def test_integrations_health_endpoint_reports_non_secret_states() -> None:
+    """`/health/integrations` reports honest provider states for DB, ML, LLM, and Email."""
+    cfg = Settings(
+        _env_file=None,
+        APP_ENV="test",
+        LLM_PROVIDER="gemini",
+        LLM_API_KEY="AIza-fake-test-key",
+        EMAIL_PROVIDER="smtp",
+        SMTP_HOST="smtp.gmail.com",
+        SMTP_PORT=587,
+        SMTP_USERNAME="mailer@gmail.com",
+        SMTP_PASSWORD="secret-app-password",
+        SMTP_FROM_EMAIL="mailer@gmail.com",
+        SMTP_USE_TLS=True,
+    )
+    app = create_app(settings=cfg)
+    with TestClient(app) as client:
+        resp = client.get("/health/integrations")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body == {
+            "database": "not_configured",
+            "ml_inference": "not_configured",
+            "llm_coach": {"provider": "gemini", "status": "available"},
+            "email_delivery": {"provider": "smtp", "status": "available"},
+        }
+        assert "AIza-fake-test-key" not in resp.text
+        assert "secret-app-password" not in resp.text

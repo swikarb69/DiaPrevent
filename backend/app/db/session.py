@@ -31,6 +31,7 @@ def create_db_engine(
     pool_size: int = 5,
     max_overflow: int = 10,
     pool_timeout: int = 30,
+    pool_recycle: int = 300,
 ) -> Engine:
     """Create a configured SQLAlchemy Engine without eagerly opening a DB connection."""
     parsed = make_url(database_url)
@@ -54,6 +55,7 @@ def create_db_engine(
         pool_size=pool_size,
         max_overflow=max_overflow,
         pool_timeout=pool_timeout,
+        pool_recycle=pool_recycle,
     )
 
 
@@ -82,6 +84,7 @@ class DatabaseManager:
             pool_size=settings.DB_POOL_SIZE,
             max_overflow=settings.DB_MAX_OVERFLOW,
             pool_timeout=settings.DB_POOL_TIMEOUT,
+            pool_recycle=settings.DB_POOL_RECYCLE_SECONDS,
         )
         self.session_factory = create_session_factory(self.engine)
 

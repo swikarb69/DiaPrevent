@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = Field(default=5, ge=1, le=50)
     DB_MAX_OVERFLOW: int = Field(default=10, ge=0, le=100)
     DB_POOL_TIMEOUT: int = Field(default=30, ge=1, le=120)
+    DB_POOL_RECYCLE_SECONDS: int = Field(default=300, ge=30, le=3600)
     DB_ECHO: bool = False
 
     # Authentication & Token Lifecycle Settings
@@ -82,8 +83,21 @@ class Settings(BaseSettings):
 
     # Research ML Inference Bundle Settings
     MODEL_BUNDLE_DIR: str | None = None
+    MODEL_BUNDLE_DOWNLOAD_URL: str | None = None
+    MODEL_BUNDLE_ARCHIVE_SHA256: str | None = None
     REQUIRE_MODEL_SHA256_VERIFICATION: bool = True
     ASSESSMENT_RATE_LIMIT_PER_HOUR: int = Field(default=20, ge=1, le=1000)
+
+    # Transactional Email / SMTP Settings (Phase 6.2)
+    EMAIL_PROVIDER: Literal["auto", "disabled", "dev", "smtp"] = "auto"
+    SMTP_HOST: str | None = None
+    SMTP_PORT: int = Field(default=587, ge=1, le=65535)
+    SMTP_USERNAME: str | None = None
+    SMTP_PASSWORD: SecretStr | None = None
+    SMTP_FROM_EMAIL: str | None = None
+    SMTP_USE_TLS: bool = True
+    SMTP_TIMEOUT_SECONDS: float = Field(default=15.0, ge=1.0, le=60.0)
+    FRONTEND_BASE_URL: str | None = None
 
     # AI Health Coach LLM Provider Settings (`U1`)
     LLM_PROVIDER: Literal["none", "openai", "gemini", "ollama"] = "none"
@@ -174,7 +188,18 @@ class Settings(BaseSettings):
             validated.append(cleaned)
         return validated
 
-    @field_validator("MODEL_BUNDLE_DIR", "LLM_MODEL", "LLM_BASE_URL", mode="before")
+    @field_validator(
+        "MODEL_BUNDLE_DIR",
+        "MODEL_BUNDLE_DOWNLOAD_URL",
+        "MODEL_BUNDLE_ARCHIVE_SHA256",
+        "LLM_MODEL",
+        "LLM_BASE_URL",
+        "SMTP_HOST",
+        "SMTP_USERNAME",
+        "SMTP_FROM_EMAIL",
+        "FRONTEND_BASE_URL",
+        mode="before",
+    )
     @classmethod
     def _clean_optional_str(cls, value: object) -> str | None:
         if value is None:
@@ -183,6 +208,47 @@ class Settings(BaseSettings):
             raise ValueError("Optional configuration string value must be a string.")
         cleaned = value.strip()
         return cleaned if cleaned else None
+
+    @field_validator("EMAIL_PROVIDER", mode="before")
+    @classmethod
+    def _normalize_email_provider(cls, value: object) -> str:
+        if value is None:
+            return "auto"
+        if not isinstance(value, str):
+            raise ValueError("EMAIL_PROVIDER must be a string.")
+        normalized = value.strip().lower() or "auto"
+        if normalized not in ("auto", "disabled", "dev", "smtp"):
+            raise ValueError(f"Unsupported EMAIL_PROVIDER '{value}'.")
+        return normalized
+
+    @field_validator("FRONTEND_BASE_URL", mode="after")
+    @classmethod
+    def _validate_frontend_base_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.rstrip("/")
+        if not (cleaned.startswith("http://") or cleaned.startswith("https://")):
+            raise ValueError("FRONTEND_BASE_URL must start with http:// or https://.")
+        return cleaned
+
+    @field_validator("MODEL_BUNDLE_DOWNLOAD_URL", mode="after")
+    @classmethod
+    def _validate_model_bundle_download_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.startswith("https://"):
+            raise ValueError("MODEL_BUNDLE_DOWNLOAD_URL must use HTTPS.")
+        return value
+
+    @field_validator("MODEL_BUNDLE_ARCHIVE_SHA256", mode="after")
+    @classmethod
+    def _validate_archive_sha256(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.upper()
+        if len(normalized) != 64 or any(c not in "0123456789ABCDEF" for c in normalized):
+            raise ValueError("MODEL_BUNDLE_ARCHIVE_SHA256 must be a valid 64-character SHA-256 hex digest.")
+        return normalized
 
     @field_validator("LLM_PROVIDER", mode="before")
     @classmethod
@@ -196,14 +262,14 @@ class Settings(BaseSettings):
             raise ValueError(f"Unsupported LLM_PROVIDER '{value}'.")
         return normalized
 
-    @field_validator("LLM_API_KEY", mode="before")
+    @field_validator("LLM_API_KEY", "SMTP_PASSWORD", mode="before")
     @classmethod
-    def _clean_llm_api_key(cls, value: object) -> SecretStr | None:
+    def _clean_optional_secret(cls, value: object) -> SecretStr | None:
         if value is None:
             return None
         raw = value.get_secret_value() if isinstance(value, SecretStr) else value
         if not isinstance(raw, str):
-            raise ValueError("LLM_API_KEY must be a string.")
+            raise ValueError("Secret configuration value must be a string.")
         stripped = raw.strip()
         return SecretStr(stripped) if stripped else None
 
@@ -253,6 +319,12 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET_KEY must be explicitly configured in staging/production.")
             if self.COOKIE_SECURE is False:
                 raise ValueError("COOKIE_SECURE cannot be disabled in staging/production.")
+            if self.EMAIL_PROVIDER == "dev":
+                raise ValueError("EMAIL_PROVIDER='dev' is disallowed in staging/production.")
+            if self.EMAIL_PROVIDER == "smtp" and not self.SMTP_USE_TLS:
+                raise ValueError(
+                    "SMTP_USE_TLS cannot be disabled when EMAIL_PROVIDER='smtp' in staging/production."
+                )
 
         if self.APP_ENV == "production":
             if self.DEBUG:

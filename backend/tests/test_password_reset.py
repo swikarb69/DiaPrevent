@@ -11,7 +11,11 @@ from app.core.config import Settings
 from app.core.security import hash_token_sha256
 from app.db.models.auth import AuthSession, PasswordResetToken
 from app.main import create_app
-from app.services.password_reset_service import DeferredProductionEmailSink, DevEmailSink
+from app.services.password_reset_service import (
+    DeferredProductionEmailSink,
+    DevEmailSink,
+    SmtpEmailTransport,
+)
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -177,3 +181,109 @@ def test_production_env_disables_dev_email_sink() -> None:
     assert isinstance(prod_app.state.email_sink, DeferredProductionEmailSink)
     assert not isinstance(prod_app.state.email_sink, DevEmailSink)
     prod_app.state.db.dispose()
+
+
+def test_smtp_email_transport_starttls_delivery_and_failure_cleanup(
+    tmp_path: Path, monkeypatch, caplog
+) -> None:
+    """SMTP transport enforces STARTTLS, zero token logging, and revokes unsent tokens on failure."""
+    import logging
+    import smtplib
+
+    sent_messages: list[object] = []
+
+    class _FakeSMTP:
+        def __init__(self, host: str, port: int, timeout: float = 15.0) -> None:
+            assert host == "smtp.gmail.com"
+            assert port == 587
+            assert timeout == 10.0
+            self.starttls_called = False
+            self.logged_in = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def ehlo(self) -> None:
+            return None
+
+        def starttls(self, *, context) -> None:
+            assert context is not None
+            self.starttls_called = True
+
+        def login(self, user: str, password: str) -> None:
+            assert user == "mailer@gmail.com"
+            assert password == "app-password-secret-xyz"
+            self.logged_in = True
+
+        def send_message(self, msg) -> None:
+            assert self.starttls_called is True
+            assert self.logged_in is True
+            sent_messages.append(msg)
+
+    monkeypatch.setattr(smtplib, "SMTP", _FakeSMTP)
+
+    app = _migrated_app(
+        tmp_path,
+        EMAIL_PROVIDER="smtp",
+        SMTP_HOST="smtp.gmail.com",
+        SMTP_PORT=587,
+        SMTP_USERNAME="mailer@gmail.com",
+        SMTP_PASSWORD="app-password-secret-xyz",
+        SMTP_FROM_EMAIL="mailer@gmail.com",
+        SMTP_USE_TLS=True,
+        SMTP_TIMEOUT_SECONDS=10.0,
+        FRONTEND_BASE_URL="https://diaprevent-web.onrender.com",
+    )
+    assert isinstance(app.state.email_sink, SmtpEmailTransport)
+
+    with caplog.at_level(logging.INFO, logger="diaprevent"):
+        with TestClient(app) as client:
+            assert (
+                client.post("/api/v1/auth/register", json=_reg_body("smtp.user@example.edu")).status_code
+                == 201
+            )
+            resp = client.post("/api/v1/auth/password-reset/request", json={"email": "smtp.user@example.edu"})
+            assert resp.status_code == 202
+            assert len(sent_messages) == 1
+            body = sent_messages[0].get_content()  # type: ignore[attr-defined]
+            assert "https://diaprevent-web.onrender.com/auth?mode=reset&token=" in body
+
+            # Incomplete credentials fail safe to DeferredProductionEmailSink
+            incomplete_app = create_app(
+                Settings(
+                    _env_file=None,
+                    APP_ENV="production",
+                    DATABASE_URL="postgresql+psycopg://u:p@localhost:5432/db",
+                    JWT_SECRET_KEY="P" * 48,
+                    EMAIL_PROVIDER="smtp",
+                    SMTP_HOST="smtp.gmail.com",
+                )
+            )
+            assert isinstance(incomplete_app.state.email_sink, DeferredProductionEmailSink)
+            incomplete_app.state.db.dispose()
+
+            # Real SMTP error never returns 202 fake success and marks unsent token consumed
+            def _broken_smtp(*_args, **_kwargs):
+                raise smtplib.SMTPConnectError(421, "SMTP temporary outage")
+
+            monkeypatch.setattr(smtplib, "SMTP", _broken_smtp)
+            fail_resp = client.post(
+                "/api/v1/auth/password-reset/request", json={"email": "smtp.user@example.edu"}
+            )
+            assert fail_resp.status_code == 503
+            assert fail_resp.json()["error"]["code"] == "EMAIL_DELIVERY_UNAVAILABLE"
+
+            with app.state.db.session() as session:
+                rows = (
+                    session.execute(select(PasswordResetToken).order_by(PasswordResetToken.created_at))
+                    .scalars()
+                    .all()
+                )
+                assert len(rows) == 2
+                assert rows[0].used_at is None
+                assert rows[1].used_at is not None
+
+    assert "app-password-secret-xyz" not in caplog.text
