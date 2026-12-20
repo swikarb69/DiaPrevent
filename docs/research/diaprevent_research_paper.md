@@ -58,6 +58,7 @@ Methodologically, evaluation under class imbalance frequently suffers from over-
 All experiments use the official **CDC Diabetes Health Indicators** dataset retrieved programmatically from the UCI Machine Learning Repository (`ucimlrepo.fetch_ucirepo(id=891)`, DOI `10.24432/C53919`, upstream origin CDC BRFSS 2014 adult survey [2], [3], [16]). The raw dataset (`data/raw/diabetes_health_indicators.csv`) contains **`253,680` observations and `22` `int64` columns** (`21` predictors + `1` target), with `0` missing cells (`100%` non-null), `0` out-of-range domain violations, and an immutable verified SHA-256 checksum (`5449F01A01BED2B3326145B2A5679AD1215651F3BB8D826A9FA4E495C11A5EFF`).
 
 The binary outcome `Diabetes_binary` exhibits a **`6.18 : 1`** majority-to-minority imbalance:
+
 - **`Diabetes_binary = 0` (No reported diabetes/prediabetes):** `218,334` rows (`86.0667%`).
 - **`Diabetes_binary = 1` (Prediabetes or diabetes):** `35,346` rows (`13.9333%`).
 
@@ -101,6 +102,7 @@ Across all `253,680` records, strong inter-feature Spearman collinearity cluster
 ### 3.3 Profile Multiplicity & Conflicting-Label Floor
 
 Because `18` of `21` predictors are binary or coarse ordinal categories and UCI's `ID` column is a sequential row index (`0..253,679`) lacking respondent identifiers, identical survey covariate profiles arise frequently (`src/data/duplicates.py`):
+
 - **22-Column `(X, y)` Profiles:** `229,474` unique profiles (`24,206` exact duplicates beyond first occurrence = `9.5419%`), concentrated overwhelmingly (`98.97%`, `23,957 / 24,206`) in the healthier negative class (`y = 0`).
 - **21-Feature `X` Profiles:** `227,908` unique covariate vectors (`12,228` repeated vectors spanning `38,000` rows, max multiplicity `59`). Crucially, **`1,566` identical 21-feature profiles** (`5,218` rows: `3,532` labeled `0`, `1,686` labeled `1`) carry contradictory outcome labels, creating an irreducible Bayes conflict floor of `1,640` rows (`0.65%`) that no deterministic classifier using only these `21` survey inputs can resolve. Because distinct individuals can legitimately answer identical survey items identically, repeated profiles cannot be dismissed as data-entry errors, motivating a dedicated deduplicated sensitivity track rather than silent deletion.
 
@@ -114,11 +116,13 @@ Because `18` of `21` predictors are binary or coarse ordinal categories and UCI'
 ### 4.1 Domain Feature Partitioning & Sensitivity Exclusions
 
 To isolate behavioral versus health-status predictive contributions while controlling demographic confounding (`src/data/feature_groups.py`), predictors are cleanly partitioned into three disjoint domain blocks (`5 + 12 + 4 = 21`) protected by explicit identifier exclusion (`{row_id, source_row_id, dedup_row_id, group_id, ID}`):
+
 - **Lifestyle (`L`, 5):** `{Smoker, PhysActivity, Fruits, Veggies, HvyAlcoholConsump}`.
 - **Health Indicators (`H`, 12):** `{HighBP, HighChol, CholCheck, Stroke, HeartDiseaseorAttack, GenHlth, MentHlth, PhysHlth, DiffWalk, AnyHealthcare, NoDocbcCost, BMI}`. Note that `BMI` is assigned to `H` alongside hypertension and dyslipidemia rather than `L` because body mass reflects multi-factorial physiological state rather than a purely voluntary daily survey action.
 - **Demographics (`D`, 4):** `{Age, Sex, Education, Income}`.
 
 Two pre-registered sensitivity exclusions probe potential diagnostic-contact and downstream-symptom mediation:
+
 1. **`S1` (Healthcare-Utilization Exclusion):** Removes `S1_HEALTHCARE_DROP = {CholCheck, AnyHealthcare, NoDocbcCost}` (`H_S1` = `9` features), testing sensitivity to clinical-access proxies that increase diagnostic detection probability [4].
 2. **`S2` (Downstream-Burden Exclusion):** Additionally removes `{GenHlth, DiffWalk, PhysHlth}` (`6` features dropped; `H_S2` = `6` features: `HighBP`, `HighChol`, `Stroke`, `HeartDiseaseorAttack`, `BMI`, `MentHlth`), isolating cardiometabolic comorbidities from potentially post-diagnosis perceived general health and mobility limitation.
 
@@ -129,11 +133,13 @@ Combining these blocks yields `10` pre-registered experimental configurations (`
 A pre-implementation leakage audit demonstrated that naive `70/15/15` row-level stratified splitting leaks `12.99%` of test observations (`4,943 / 38,052`) as exact 21-feature matches in training (`12.14%` exact 22-column copies). Conversely, attempting connected-component grouping simultaneously across reduced-feature experiments (`<21` predictors) merges `99%–100%` of the cohort into a giant connected component due to coarse categorical collisions.
 
 Phase 2 therefore established and verified the **Dual-Control Splitting Methodology** (`assign_group_stratified_split` in `src/data/splitting.py`, `seed = 42`):
+
 1. Records are grouped by exact tuple equality on the grouping feature signature, recording group cardinality $n$ and positive count $\text{pos}$.
 2. Unique signatures are stratified by `(label_type, size_bin)`, where `label_type` distinguishes pure negative (`0`), pure positive (`1`), and mixed-label (`2`) groups, and `size_bin` bins group cardinalities over `(0, 1, 2, 5, 10, max+1]`.
 3. Within each deterministically sorted stratum, group indices are permuted using `np.random.default_rng(42)` and assigned modulo-`20` buckets: `<14` $\to$ `train` (`70%`), `14–16` $\to$ `val` (`15%`), `17–19` $\to$ `test` (`15%`).
 
 This generates three complementary split tracks (Table 2):
+
 - **Primary Benchmark (`primary_c`):** Grouped on all `21` predictors (`227,908` groups), guaranteeing `0` cross-split 21-feature profile overlap while locking **identical** `train`/`val`/`test` row partitions (`177,902 / 37,911 / 37,867`) across all `10` primary experiments to enable exact paired statistical tests.
 - **Own-Signature Sensitivity (`mode="sensitivity"`):** Six separate splits (`A`, `B`, `B-S1`, `C-S1`, `B-S2`, `C-S2`) each grouped strictly on their own reduced feature key (`0` reduced-signature cross-split overlap), testing generalization to unseen reduced covariate combinations (e.g., countering the `97.40%` `A`-signature overlap inherent under `primary_c`). Because `sens_A` (`9` features) collapses into `17,820` signatures (`7,971` mixed groups covering `218,998` rows, max group `1,854`), a 50-seed protocol audit verified that only `9/50` (`18%`) random seeds satisfy `±0.5` pp prevalence and `±1.0%` size tolerances simultaneously; therefore `sens_A` operates under an explicitly documented `±0.75` pp / `±2.5%` tolerance (`seed = 42` yields `val` positivity `13.369%`, `-0.564` pp, beating the 50-seed median without seed shopping). Unadjusted baselines `A0` (`32` cells) and `D0` (`1,128` cells) remain exclusively on `primary_c`.
 - **Exact `(X, y)` Deduplication (`dedup_c`):** Deduplicates to `229,474` unique 22-column rows (`15.29%` positive prevalence; preserving the `1,566` conflicting-label pairs) grouped on all `21` predictors (`A`, `B`, `C`), testing sensitivity to survey multiplicity.
@@ -158,6 +164,7 @@ This generates three complementary split tracks (Table 2):
 ### 5.1 Model Families, Preprocessing & Pre-Specified Grids
 
 All preprocessing factories (`src/data/preprocessing.py`) sit inside `sklearn.pipeline.Pipeline([('preprocessor', ...), ('model', ...)])` and fit **exclusively on `train`** splits with no synthetic oversampling (SMOTE) or test inspection:
+
 - **Linear Pipeline (`build_linear_preprocessor`, Logistic Regression):** Retains binary `{0, 1}` variables after `most_frequent` imputation, expands ordinal codes (`GenHlth`, `Age`, `Education`, `Income`) via fixed-category `OneHotEncoder(handle_unknown="ignore", sparse_output=False)` (`49` total columns in `C`, `36` in `B`, `31` in `A`) to avoid false equal-interval assumptions, and standardizes `BMI`, `MentHlth`, and `PhysHlth` via median imputation plus `StandardScaler`.
 - **Tree Pipeline (`build_tree_preprocessor`, Random Forest & XGBoost):** Preserves `{0, 1}` binaries, native ordered integers (`1..K`), and unscaled numericals (`21` columns in `C`).
 
@@ -174,10 +181,12 @@ Each family evaluates an `8`-configuration pre-specified grid (`57` total experi
 ### 5.2 Validation Selection, Threshold Freezing & Statistical Protocol
 
 To prevent post-hoc overfitting on the locked test split, hyperparameter configurations are ranked strictly by **`val` PR-AUC** (deterministic tie-break cascade: higher `val` ROC-AUC $\to$ lower `val` Brier score $\to$ lower complexity $\to$ unweighted before weighted $\to$ lexicographically largest `config_id`). Two operating cutoffs are then swept over $\tau \in \{0.01, 0.02, \dots, 0.99\}$ solely on validation predictions (`src/evaluation/thresholds.py`):
+
 - **$\tau^*_{\text{F1}}$:** Maximizes validation F1 (tie-break: higher Recall, then larger $\tau$).
 - **$\tau^*_{\text{screen}}$:** Maximizes validation Specificity subject to $\text{Recall}_{\text{val}}(\tau) \ge 0.75$ (tie-break: higher Recall, then larger $\tau$). All `57 / 57` runs satisfied validation feasibility (`screen_feasible = True`).
 
 Formal statistical comparison (`src/evaluation/model_comparison.py`) strictly distinguishes paired vs. distinct test cohorts:
+
 1. **Primary Confirmatory Family (`mode="primary"`, `n_test = 37,867`, `32,576` neg / `5,291` pos):** Stratified paired bootstrap resampling (`B = 1,000`, `seed = 42`, identical replicate indices across models) evaluates `24` pre-specified hypotheses (`15` feature-group contrasts: `C vs B`, `C vs A`, `B vs A`, `A vs D0`, `B vs D0` × `3` families; `9` model contrasts: `RF vs LR`, `XGB vs LR`, `XGB vs RF` across `A`, `B`, `C`), with separate $m = 24$ Holm–Bonferroni [10] adjustments ($\alpha = 0.05$) for $\Delta$PR-AUC and $\Delta$ROC-AUC. Continuity-corrected paired McNemar tests [11] evaluate binary decisions at $\tau^*_{\text{F1}}$ and $\tau^*_{\text{screen}}$ ($m = 24$ within policy, $m = 48$ combined), computing exact log-space $p$-values for extreme discordant counts that underflow IEEE 754 `float64`.
 2. **Secondary Paired Sensitivity (`mode="primary"`, $m_3 = 18$)** & **Deduplicated Exploratory (`mode="dedup"`, `n = 34,416`, $m_{\text{dedup}} = 9$):** Use identical within-split bootstrap pairing, whereas **Own-Signature Sensitivity (`mode="sensitivity"`)** is reported strictly descriptively without invalid cross-population pairing.
 3. **Native Probability Calibration & SHAP (`Step 6`):** Calibration evaluates all `39` non-distinct-test runs (`primary` + `dedup`) on unadjusted probabilities (`calibration_manifest.json`: `"post_hoc_calibration_applied": false`) using Brier Score, Brier Skill Score ($\text{BSS} = 1 - \text{BS} / [\bar{y}(1-\bar{y})]$, climatology `0.120203` primary / `0.129517` dedup), Log Loss, logistic calibration slope & intercept-at-slope-1, and 10-bin uniform/quantile Expected Calibration Error (ECE) [12]. Model behavior is decomposed across `13` validation-selected models via `SHAP 0.51.0` (`n = 100` stratified background from `primary/train.csv`; `n = 1,000` XGB/LR and `n = 250` RF stratified from `primary/test.csv`), summing transformed one-hot indicators per parent feature.
@@ -253,6 +262,7 @@ Single-pass evaluation on the locked primary test split (`5,291` positives, `13.
 ### 6.3 Confirmatory Paired Statistical Inference ($m = 24$ Bootstrap & McNemar)
 
 Tables 6 and 7 (visualized in Figure 4) report all `24` confirmatory paired bootstrap comparisons and key paired McNemar classification contrasts. Across separate $m = 24$ Holm–Bonferroni families, `19 / 24` PR-AUC comparisons and `24 / 24` ROC-AUC comparisons reached statistical significance ($\alpha = 0.05$):
+
 - **Behavioral Addition (`C vs. B`, `A vs. D0`):** Adding lifestyle (`L`) to demographics (`A vs. D0`) significantly elevates PR-AUC across every architecture (`+0.0133` to `+0.0140`, `p_holm = 0.0240`). Adding `L` onto `H+D` (`C vs. B`) yields small yet statistically significant PR-AUC increases for XGBoost (`+0.0038`, `p_holm = 0.0360`) and Logistic Regression (`+0.0028`, `p_holm = 0.0240`), whereas Random Forest (`+0.0027`, `p_raw = 0.0200`) becomes non-significant after Holm correction (`p_holm = 0.1000`).
 - **Health-Indicator Dominance (`C vs. A`, `B vs. A`, `B vs. D0`):** Incorporating health indicators adds `+0.1507` to `+0.1800` PR-AUC (`+0.1094` to `+0.1256` ROC-AUC, all `p_holm = 0.0240`).
 - **Model-Family Contrasts:** Random Forest and XGBoost strongly outperform Logistic Regression on `B` and `C` (`+0.0200` to `+0.0224` PR-AUC, `p_holm = 0.0240`), while XGBoost also exceeds LR on `A` (`+0.0067`, `p_holm = 0.0280`). However, **XGBoost versus Random Forest shows no statistically significant PR-AUC difference** on `A`, `B`, or `C` (`+0.0014` to `+0.0026`, `p_holm = 0.2160–0.4540`; McNemar `p_holm = 1.0000 / 0.4376`), despite tiny ROC-AUC margins (`+0.0017` to `+0.0019`, `p_holm = 0.0240`).
@@ -304,6 +314,7 @@ Tables 6 and 7 (visualized in Figure 4) report all `24` confirmatory paired boot
 ### 6.4 Sensitivity Exclusions (`S1`, `S2`), Own-Signature Splits & Deduplication
 
 Secondary sensitivity and duplicate audits confirm that the core ordering ($H \gg L$, tree ensembles $>$ linear baseline, small $C > B$ lifestyle increment) is robust against healthcare-contact leakage, downstream health exclusions, unseen-signature generalization, and exact `(X, y)` duplicate removal (Table 8, Figure 5):
+
 - **Healthcare-Access Exclusion (`S1`, $m_3 = 18$):** Removing `CholCheck`, `AnyHealthcare`, and `NoDocbcCost` reduces `Primary C` PR-AUC by only `+0.0009` to `+0.0032` (`p_holm = 0.0360` LR, `0.3000` NS RF, `0.0480` XGB), while `C-S1 > B-S1` holds (`+0.0026` to `+0.0038`, significant in LR and RF).
 - **Downstream-Burden Exclusion (`S2`, $m_3 = 18$):** Dropping `GenHlth`, `DiffWalk`, and `PhysHlth` lowers PR-AUC consistently across all models (`C vs C-S2`: `+0.0289` to `+0.0329`, `p_holm = 0.0180`), yet `C-S2 > B-S2` rises slightly to `+0.0037` (LR, `p_holm = 0.0180`), `+0.0035` (RF, `p_holm = 0.0660` NS), and `+0.0041` (XGB, `p_holm = 0.0480`).
 - **Own-Signature Generalization (`mode="sensitivity"`, Descriptive):** Across distinct zero-overlap test cohorts (`37,495–39,310` rows), feature ranking remains identical (`B`: `0.4250–0.4455` and `C-S1`: `0.4155–0.4413` strongly exceed `A`: `0.2685–0.2763`).
@@ -416,6 +427,7 @@ To ensure academic modeling integrity propagates faithfully into software engine
 ## 9. Limitations & Ethical Considerations
 
 Any scholarly or engineering application of these results must respect `15` verified threats to validity established during Phases 1–3:
+
 1. **Cross-Sectional Survey Design:** Predictors and `Diabetes_binary` were sampled concurrently; temporal precedence cannot be inferred.
 2. **No Prospective Future-Onset Labels:** Models classify concurrent reported status and **do not** validate longitudinal diabetes incidence prediction.
 3. **Merged Binary Target:** `Diabetes_binary = 1` conflates prediabetes and diabetes without distinguishing Type 1, Type 2, or gestational history.

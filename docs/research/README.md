@@ -9,6 +9,8 @@ This directory houses the consolidated academic manuscript, publication figures,
 | Document / Path | Purpose | Status |
 |---|---|---|
 | [diaprevent_research_paper.md](diaprevent_research_paper.md) | Complete academic research paper (*Abstract, Related Work, Dataset, Dual-Control Methodology, Setup, Confirmatory Statistics, Calibration, SHAP Explainability, Limitations, Ethics & References*) | Final |
+| [diaprevent_research_paper.pdf](diaprevent_research_paper.pdf) | 27-page typeset PDF manuscript export (Pandoc HTML5 + MathML -> Playwright Chromium) | Final |
+| [diaprevent_research_paper.docx](diaprevent_research_paper.docx) | Editable Word DOCX manuscript export (`12` embedded figures + OMML equations via Pandoc) | Final |
 | [reproducibility_and_methodology_guide.md](reproducibility_and_methodology_guide.md) | Step-by-step reproduction commands, software environment (`Python 3.11.15`), locked SHA-256 checksums, and research-to-application boundary summary | Final |
 | [figures/](figures/) | `12` high-DPI (`300 dpi`) publication figures (workflow schematic, dataset prevalence overview, Phase 3 statistical, calibration, and SHAP plots) | Tracked |
 
