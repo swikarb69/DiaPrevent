@@ -1,230 +1,162 @@
 # DiaPrevent
 
-**AI-Assisted Diabetes Risk Assessment and Preventive Health Platform**
+**AI-Assisted Diabetes-Status Assessment & Preventive Health Education Platform**
 
-DiaPrevent is a university research project investigating data-driven diabetes-status screening and preventive health analytics using structured public health survey data.
+DiaPrevent is a university capstone research and software engineering project combining a leakage-controlled machine learning study on U.S. adult public health survey data with a safeguarded full-stack web platform for diabetes-status risk awareness and preventive health education.
 
-## Research Scope & Dataset Limitations
+> **Important Medical & Research Disclaimer:**
+> DiaPrevent is an **experimental research and educational application**, **NOT** a medical diagnostic device, clinically validated screening tool, or future diabetes-onset predictor. Because the underlying CDC BRFSS survey data is cross-sectional, self-reported, adult-only (`18+`), and merges prediabetes with diabetes (`Diabetes_binary = 1`), all model outputs represent statistical cross-sectional alignment rather than clinical diagnosis, causal etiology, or individual risk guarantees. Do **not** use DiaPrevent outputs to diagnose conditions, start or adjust medications, or delay confirmatory laboratory testing (`HbA1c` / fasting plasma glucose).
 
-- **Primary Dataset:** [CDC Diabetes Health Indicators — UCI Machine Learning Repository (ID: 891)](https://archive.ics.uci.edu/dataset/891/cdc+diabetes+health+indicators) (DOI: `10.24432/C53919`), derived from CDC Behavioral Risk Factor Surveillance System (BRFSS) 2014 survey responses.
-- **Target Limitation:** `Diabetes_binary = 0` indicates no diabetes (`218,334` rows, `86.07%`), while `Diabetes_binary = 1` combines **prediabetes and diabetes** (`35,346` rows, `13.93%`). It is not a confirmed-diabetes-only label and does not distinguish diabetes subtypes.
-- **Cross-Sectional Scope:** All survey indicators and target labels were collected simultaneously. **This dataset does not predict future diabetes onset**; it supports cross-sectional diabetes-status classification only.
-- **Population & Measurement Scope:** Responses represent self-reported U.S. adult (`18+`) telephone survey data rather than clinical laboratory biomarkers (e.g., HbA1c or fasting plasma glucose) and do not validate pediatric risk assessment.
-- **Phase 1 Boundary:** Phase 1 covers dataset acquisition, verification, exploratory data analysis, and documentation. No machine learning models are trained in Phase 1.
+---
 
-## Project Structure
+## 1. Purpose, Research Question & Key Results
 
-```text
-DiaPrevent/
-├── data/
-│   ├── raw/                             # Local raw CSV storage (ignored by Git)
-│   └── processed/                       # Future processed datasets (ignored by Git)
-├── docs/
-│   └── architecture/                    # Phase 4 product, system, DB, API, security & ML design docs
-├── notebooks/
-│   └── 01_dataset_exploration.ipynb     # Phase 1 exploratory data analysis notebook
-├── src/
-│   └── data/
-│       └── acquire_dataset.py           # Reproducible UCI dataset download script
-├── reports/
-│   ├── dataset_profile.md               # Verified dataset profile and research limitations
-│   ├── phase2_research_protocol.md      # Phase 2 Dual-Control splitting & preprocessing protocol
-│   ├── phase2_preprocessing_report.md   # Phase 2 preprocessing & split verification report
-│   ├── phase3_modeling_protocol.md      # Phase 3 pre-registered modeling & statistical protocol
-│   ├── phase3_logistic_regression_report.md
-│   ├── phase3_random_forest_report.md
-│   ├── phase3_xgboost_report.md
-│   ├── phase3_model_comparison_report.md
-│   ├── phase3_calibration_report.md
-│   ├── phase3_explainability_report.md
-│   └── phase3_final_experimental_report.md  # Consolidated Phase 1–3 research report
-├── requirements.txt
-├── .gitignore
-└── README.md
-```
+### Why DiaPrevent Was Developed
+Approximately `12.0%` of the U.S. population lives with diabetes (`27.6%` undiagnosed) and over `40%` of U.S. adults meet criteria for prediabetes, with roughly `8 in 10` unaware of their glycemic status. Public health surveys provide accessible behavioral and self-reported health indicators without immediate laboratory sampling, yet naive machine learning pipelines suffer from class imbalance distortion, covariate profile leakage, confounding between clinical access and lifestyle habits, and uncalibrated probability outputs. DiaPrevent addresses both the scientific question and safe software translation.
 
-## Environment Setup (Python 3.11)
+### Primary Research Question
+> *"Does combining lifestyle information with health indicators improve diabetes-status classification compared with using either group independently?"*
 
-1. Clone the repository and enter the project root:
+### Dataset & Limitations (`UCI ID: 891`)
+- **Official Source:** [CDC Diabetes Health Indicators — UCI Machine Learning Repository (ID: 891)](https://archive.ics.uci.edu/dataset/891/cdc+diabetes+health+indicators) (DOI: `10.24432/C53919`), derived from CDC Behavioral Risk Factor Surveillance System (BRFSS) 2014 adult telephone survey responses.
+- **Dimensions & Target:** `253,680` adult records × `22` `int64` columns (`21` predictors + `Diabetes_binary`), `0` missing values, and a **`6.18 : 1`** imbalance (`86.07%` negative vs. `13.93%` positive where `1` combines **prediabetes and diabetes**).
+- **Multiplicity & Floor:** Contains `24,206` exact 22-column duplicates (`9.54%`) and `1,566` conflicting-label 21-feature profiles (`0.65%` irreducible Bayes conflict floor) without persistent respondent IDs.
 
+### Experimental Approach & Main Findings
+- **Dual-Control Group Splitting:** Evaluates `10` domain feature tracks across Lifestyle (`L`, 5), Health Indicators (`H`, 12), Demographics (`D`, 4), Healthcare-access exclusions (`S1`), and Downstream-symptom exclusions (`S2`) over a shared `21`-feature-grouped `70/15/15` split (`177,902 / 37,911 / 37,867`, `0` cross-split 21-feature overlap), `6` own-signature reduced sensitivity splits, and a `229,474`-row exact `(X, y)` deduplicated split (`57` total runs across Logistic Regression, Random Forest, and XGBoost).
+- **Headline Primary Test Results (`n = 37,867`, chance PR-AUC = `0.1397`):**
+  - **Best Model (`XGBoost Primary C`, unweighted):** `PR-AUC = 0.4383 [0.4263, 0.4503]`, `ROC-AUC = 0.8311 [0.8257, 0.8364]`, `Brier = 0.0966`, logistic calibration slope `0.9973`, quantile `ECE = 0.0041`, and validation-frozen screening balance (`tau_screen = 0.16`: recall `0.7501`, specificity `0.7463`; `tau_F1 = 0.23`: `F1 = 0.4702`).
+  - **Holm–Bonferroni Paired Inference ($m = 24$, `B = 1,000`):** Health indicators provide the dominant discriminative signal (`C vs. A`: `+0.1536` to `+0.1694` PR-AUC, `p_holm = 0.0240`). Adding `5` binary lifestyle variables on top of `H+D` (`C vs. B`) yields a statistically significant yet practically small improvement in XGBoost (`+0.0038`, `p_holm = 0.0360`) and Logistic Regression (`+0.0028`, `p_holm = 0.0240`), whereas Random Forest's `+0.0027` increment does not survive Holm adjustment (`p_holm = 0.1000`). Both tree ensembles outperform Logistic Regression on `B` and `C` (`+0.0200` to `+0.0224` PR-AUC, `p_holm = 0.0240`), while `XGBoost vs. Random Forest` PR-AUC differences are not significant (`p_holm >= 0.2160`).
+  - **Explainability & Calibration:** Interventional SHAP rankings agree across all three families (`GenHlth`, `Age`, `BMI`, `HighBP`, `HighChol`), explaining how `L` attribution shrinks from `26.55%` (`XGB A`) to `5.04%` (`XGB C`) under correlated health indicators (associative, not causal). Cost-weighted winners (`scale_pos_weight = 6.1845`, e.g., `XGBoost C-S2` `Brier = 0.1827`) shift predicted probabilities via prior-odds bias (`+ln(w)`), motivating strict exclusion of weighted scores from probability displays.
+
+![DiaPrevent Research Workflow](docs/research/figures/fig1_dual_control_workflow.png)
+*Figure: DiaPrevent Phase 1–3 Dual-Control methodology, statistical evaluation, calibration/SHAP audit, and safeguarded application boundary.*
+
+---
+
+## 2. System Architecture, Features & Technology Stack
+
+### Core Architecture & Stack
+- **Backend (`backend/`):** Python `3.11`, FastAPI, Pydantic v2, SQLAlchemy 2.0 ORM (`10` Core MVP tables), Alembic (`001_mvp_core`), PostgreSQL `16` / local SQLite, `argon2-cffi`, `PyJWT`, `scikit-learn 1.9.1`, `xgboost 3.2.0`, `shap 0.51.0`, `httpx`.
+- **Frontend (`frontend/`):** React `18`, TypeScript `~5.6`, Vite `6`, Tailwind CSS `3`, React Router `6`, Lucide icons, Vitest, Playwright.
+- **Container & Reverse Proxy:** Multi-service [`docker-compose.yml`](docker-compose.yml) orchestrating `postgres:16-alpine`, one-shot `migrate`, non-root `backend`, and unprivileged `nginx:1.27-alpine` serving the SPA and proxying `/api/` and `/health/`.
+
+### Implemented Application Features
+- **Authentication & Privacy Lifecycle:** Email/password registration (`12..128` chars, Argon2id), short-lived in-memory Bearer access JWTs (`15` min), `HttpOnly; SameSite=Lax` rotating refresh cookies (`7` days) with token-family reuse detection, append-only consent ledger (`privacy_policy`, `research_ml_disclaimer`, `ai_coach_disclaimer`), JSON data export, and password-verified account deletion.
+- **Server-Side Eligibility Pathways:** Only consented adults (`18+`) affirming no known diabetes or prediabetes (`diabetes_care_status == 'none'`) may invoke the ML endpoint; `<18`, `'unsure'`, `'prediabetes'`, and diagnosed cohorts receive `403` and route to educational/clarification pathways.
+- **21-Feature Assessment & Qualified Interpretation:** Validated BRFSS intake wizard, height/weight integer BMI calculator, SHA-256-verified `XGBoost Primary C` inference (`fail-closed` `503` if absent or altered), qualified operating-point tiers (`0.16` screening / `0.23` F1 — never raw probabilities), non-reassurance notices, and local interventional SHAP driver explanations.
+- **Safe AI Health Coach:** Grounded static CDC/NIDDK/ADA/WHO retrieval (`rag_service.py`), deterministic pre-LLM emergency red-flag triage, PII stripping (`coach_safety.py`), configurable cloud/local provider abstraction (`openai`, `gemini`, optional `ollama`, or fail-closed `none`), and post-LLM diagnosis/dosing filtering.
+
+### Security Architecture Summary
+- Strict separation of in-memory access tokens and `HttpOnly` refresh cookies (`Origin`/`Referer` CSRF protection on cookie endpoints).
+- Secrets redacted from structured JSON logs (`password`, `token`, `secret`, `email`, `inputs_json`, `coach_messages`, DB credentials); Swagger/ReDoc/OpenAPI disabled when `APP_ENV=production`.
+- Unprivileged runtime containers (`diaprevent` UID `10001`, `nginx-unprivileged` on `:8080`) and read-only bundle mounts (`/app/bundle:ro`).
+
+---
+
+## 3. Repository Map & Academic Deliverables
+
+| Directory / File | Contents |
+|---|---|
+| [`docs/research/diaprevent_research_paper.md`](docs/research/diaprevent_research_paper.md) | Complete academic research paper (+ [PDF](docs/research/diaprevent_research_paper.pdf), [DOCX](docs/research/diaprevent_research_paper.docx), and [Research Hub](docs/research/README.md)) |
+| [`docs/handover/`](docs/handover/final_handover_checklist.md) | Faculty handover suite: [Demo Guide](docs/handover/demo_guide.md), [Presentation](docs/handover/DiaPrevent_Project_Presentation.pptx), [Viva Q&A](docs/handover/viva_questions_and_answers.md), [Handover Checklist](docs/handover/final_handover_checklist.md) |
+| [`docs/architecture/`](docs/architecture/system_architecture.md) | Phase 4 product requirements, system architecture, schema, API, security & ML design |
+| [`reports/`](reports/phase3_final_experimental_report.md) | Phase 1–3 experimental reports, Phase 5.12 ledgers, and Phase 5.13 audit & handover reports |
+| [`src/`](src/) & [`tests/`](tests/) | Reproducible UCI acquisition, Dual-Control splits, LR/RF/XGB runners, stats/calibration/SHAP & tests |
+| [`backend/`](backend/README.md) & [`frontend/`](frontend/README.md) | Modular FastAPI server, Alembic migrations, React TypeScript SPA, Vitest & Playwright specs |
+| [`scripts/`](scripts/) | `bootstrap_model_bundle.py` (runtime ML bundle SHA-256 packager) & `run_e2e_backend.py` |
+
+---
+
+## 4. Local Installation, Startup & Docker Compose
+
+### A. Prerequisites & Environment Setup (Python `3.11+`, Node.js `20+`)
 ```powershell
 git clone https://github.com/swikarb69/DiaPrevent.git
 cd DiaPrevent
-```
 
-2. Create and activate a Python 3.11 virtual environment (Windows PowerShell):
-
-```powershell
+# Python 3.11 virtual environment + research & backend packages
 py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
-
-*(If Python 3.11 is installed via a Conda environment or custom path, pass that `python.exe` path when creating `.venv`, e.g., `& "C:\path\to\python311\python.exe" -m venv .venv`.)*
-
-3. Upgrade `pip` and install Phase 1 dependencies:
-
-```powershell
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
-
-## Dataset Acquisition
-
-Raw data is **not committed to GitHub** (to respect UCI/upstream licensing terms and repository hygiene) and must be downloaded locally before running the notebook.
-
-Run from the repository root with `.venv` activated:
-
-```powershell
-python src/data/acquire_dataset.py
-```
-
-This fetches UCI Dataset ID `891` via `ucimlrepo` and writes `data/raw/diabetes_health_indicators.csv` (`253,680` rows x `22` columns: `21` features + `Diabetes_binary`). Re-running without `--force` skips overwriting an existing file; pass `--force` to re-download:
-
-```powershell
-python src/data/acquire_dataset.py --force
-```
-
-## Exploratory Data Analysis & Documentation
-
-- **EDA Notebook:** `notebooks/01_dataset_exploration.ipynb`
-- **Dataset Profile Report:** `reports/dataset_profile.md`
-
-### Running the Notebook (from Repository Root)
-
-Ensure `.venv` is activated and `data/raw/diabetes_health_indicators.csv` has been acquired, then launch JupyterLab or execute the notebook end-to-end:
-
-```powershell
-# Interactive JupyterLab session
-jupyter lab notebooks/01_dataset_exploration.ipynb
-
-# Or headless end-to-end execution
-python -m jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.kernel_name=python3 notebooks/01_dataset_exploration.ipynb
-```
-
-## Phase 1 Completion Summary
-
-- **Reproducible Acquisition:** Implemented `src/data/acquire_dataset.py` to fetch, validate, and store UCI Dataset ID `891` locally without modifying raw values or committing raw data.
-- **Data Verification & EDA:** Verified `253,680` rows x `22` columns, `0` missing values, `24,206` duplicate feature+target profiles (`9.54%`), and a `6.18:1` class imbalance (`86.07%` vs `13.93%`) in `notebooks/01_dataset_exploration.ipynb`.
-- **Research Profile:** Documented all 21 feature definitions, variable scale caveats (binary vs. ordinal vs. numerical), cross-sectional associations, leakage risks, and limitations in `reports/dataset_profile.md`, establishing the Phase 2 research question comparing lifestyle-only, health-indicator-only, and combined feature sets.
-
-## Phase 2: Preprocessing & Dual-Control Splitting
-
-- **Protocol & Report:** See `reports/phase2_research_protocol.md` and `reports/phase2_preprocessing_report.md`.
-- **Generate Processed Splits & Manifests** (saved under `data/processed/`, ignored by Git):
-
-```powershell
-python -m src.data.prepare_datasets
-```
-
-- **Run Automated Pipeline Tests:**
-
-```powershell
-pytest -v
-```
-
-## Phase 3: Modeling, Statistical Testing, Calibration & Explainability (Complete)
-
-- **Consolidated Final Research Report:** [`reports/phase3_final_experimental_report.md`](reports/phase3_final_experimental_report.md)
-- **Research Objective:** Evaluates whether combining `5` lifestyle indicators (`L`) with `12` health indicators (`H`) improves cross-sectional `Diabetes_binary` classification (`0` = no diabetes; `1` = prediabetes or diabetes) beyond demographic adjustment (`D`, `4` features) or using either group independently.
-- **Completed Stages (Steps 1–7):**
-  - **Modeling Protocol & Baselines:** [`reports/phase3_modeling_protocol.md`](reports/phase3_modeling_protocol.md), [`reports/phase3_logistic_regression_report.md`](reports/phase3_logistic_regression_report.md), [`reports/phase3_random_forest_report.md`](reports/phase3_random_forest_report.md), [`reports/phase3_xgboost_report.md`](reports/phase3_xgboost_report.md) (`57` total runs across `10` primary, `6` own-signature sensitivity, and `3` deduplicated tracks × `3` model families; `XGBoost C` achieved test `PR-AUC = 0.4383` vs. `0.1397` base rate).
-  - **Statistical Comparison:** [`reports/phase3_model_comparison_report.md`](reports/phase3_model_comparison_report.md) (`B = 1,000` stratified paired bootstrap, Holm–Bonferroni $m = 24$, and paired McNemar tests on `n = 37,867` identical primary test rows).
-  - **Calibration & SHAP Explainability:** [`reports/phase3_calibration_report.md`](reports/phase3_calibration_report.md) and [`reports/phase3_explainability_report.md`](reports/phase3_explainability_report.md) (unweighted `XGBoost C` native `Brier = 0.0966`, prior-odds shift audit on cost-weighted winners, and interventional SHAP confirming `GenHlth`, `Age`, `BMI`, `HighBP`, and `HighChol` dominance).
-- **Methodological Limitations:** Findings reflect cross-sectional, self-reported U.S. adult (`18+`) BRFSS 2014 survey associations (`Diabetes_binary = 1` combines prediabetes and diabetes) and do **not** establish causality, future diabetes onset, pediatric applicability, or clinical diagnostic validity.
-- **Reproduce Phase 3 Pipeline** (saves artifacts under `artifacts/phase3/`, ignored by Git):
-
-```powershell
-python -m src.models.logistic_regression
-python -m src.models.random_forest
-python -m src.models.xgboost
-python -m src.evaluation.model_comparison
-python -m src.evaluation.calibration
-python -m src.evaluation.explainability
-python -m pytest -v
-```
-
-## Phase 4: Product Architecture & Technical Design (Pre-Implementation)
-
-Architecture specifications bridging Phases 1–3 research into the proposed DiaPrevent web platform live under [`docs/architecture/`](docs/architecture/product_requirements.md):
-
-- [`product_requirements.md`](docs/architecture/product_requirements.md) — Eligibility pathways (`18+` affirmed non-diabetic/non-prediabetic assessment vs. `< 18` / `'unsure'` / prediabetes / diagnosed pathways), MVP/Secondary/Future scope.
-- [`system_architecture.md`](docs/architecture/system_architecture.md) — Modular FastAPI + React/TS/Vite + PostgreSQL/SQLite stack & sequence diagrams.
-- [`database_design.md`](docs/architecture/database_design.md) — Normalized `15`-table relational schema (`10` MVP + `5` Secondary) & ER diagram.
-- [`api_design.md`](docs/architecture/api_design.md) — REST `/api/v1` endpoint contracts & error schema.
-- [`security_privacy_and_medical_safety.md`](docs/architecture/security_privacy_and_medical_safety.md) — Argon2id, token rotation, threat model, upload & LLM guardrails.
-- [`ml_integration_design.md`](docs/architecture/ml_integration_design.md) — `XGBoost Primary C` integration, `21`-feature contract, operating points & single-row SHAP rules.
-- [`implementation_roadmap.md`](docs/architecture/implementation_roadmap.md) — Phased MVP milestones, testing strategy & resolved `U1`–`U5` decisions.
-
-## Phase 5: Core MVP Application (`backend/` & `frontend/`)
-
-- **Backend ([`backend/`](backend/README.md)):** Modular FastAPI + SQLAlchemy 2.0 + Alembic foundation (`10` MVP tables) implementing Argon2id/JWT auth, `HttpOnly` refresh rotation, append-only consent ledger, server-side cohort eligibility gate (`18+` & `diabetes_care_status == 'none'` + consents vs. `<18` / `'unsure'` / `'prediabetes'` / `'diagnosed_*'` pathways), SHA-256-verified `XGBoost Primary C` assessment & interventional SHAP (`scripts/bootstrap_model_bundle.py`), JSON privacy export, password-verified account deletion, and safe retrieval-augmented AI Health Coach.
-- **Frontend ([`frontend/`](frontend/README.md)):** React 18 + TypeScript + Vite + Tailwind CSS SPA holding access tokens strictly in memory, enforcing unchecked explicit consents, rendering qualified operating-point bands (`tau_screen = 0.16`, `tau_f1 = 0.23`, never raw probabilities) with log-odds SHAP factor charts, grounded CDC/NIDDK/ADA/WHO citations, emergency triage notices, and privacy export/deletion.
-
-### Prerequisites & Dependency Setup
-
-- **Python `3.11+`** (tested with Python `3.11.15` in `.venv`) and **Node.js / npm** (tested with Node `v24.16.0` and npm `11.13.0`).
-- Install backend & research dependencies into `.venv`:
-
-```powershell
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt -r backend/requirements.txt
+
+# Frontend dependencies
 npm --prefix frontend install
 ```
 
-### Environment Configuration, Database & Model Bundle
-
-1. Copy environment templates (never commit real `.env` files):
-   - Copy [`backend/.env.example`](backend/.env.example) to `backend/.env`. Set `DATABASE_URL` (e.g., `sqlite:///./diaprevent_dev.db` for local development or PostgreSQL `postgresql+psycopg://...` for server deployments) and `MODEL_BUNDLE_DIR=../artifacts/bundle`. In `staging`/`production`, set an explicit `>= 32`-char `JWT_SECRET_KEY`.
-   - Optionally copy [`frontend/.env.example`](frontend/.env.example) to `frontend/.env` (leave `VITE_API_BASE_URL` blank when using Vite's local proxy).
-2. Bootstrap and verify the self-contained Phase 3 ML runtime bundle (after running Phases 2–3 locally):
-
+### B. Research Reproduction & Runtime Bundle Bootstrap
+Raw UCI data (`data/`) and trained model binaries (`artifacts/`) are gitignored. To reproduce the research pipeline from scratch and package `artifacts/bundle/`:
 ```powershell
+# 1. Acquire official UCI ID 891 CSV and generate Dual-Control splits
+.\.venv\Scripts\python.exe src/data/acquire_dataset.py
+.\.venv\Scripts\python.exe -m src.data.prepare_datasets
+
+# 2. Train & evaluate LR, RF, and XGBoost (57 runs), stats, calibration & SHAP
+.\.venv\Scripts\python.exe -m src.models.logistic_regression
+.\.venv\Scripts\python.exe -m src.models.random_forest
+.\.venv\Scripts\python.exe -m src.models.xgboost
+.\.venv\Scripts\python.exe -m src.evaluation.model_comparison
+.\.venv\Scripts\python.exe -m src.evaluation.calibration
+.\.venv\Scripts\python.exe -m src.evaluation.explainability
+
+# 3. Package and verify self-contained runtime bundle (`artifacts/bundle/`)
 .\.venv\Scripts\python.exe scripts/bootstrap_model_bundle.py
 .\.venv\Scripts\python.exe scripts/bootstrap_model_bundle.py --verify-only
 ```
+Key reproducibility digests: Raw CSV `5449F01A01BED2B3326145B2A5679AD1215651F3BB8D826A9FA4E495C11A5EFF`; runtime `model.joblib` `6C96570E42E0E7FF3B674BA104BC5288BF414C7C8215E4ECA4B7863A476EAAEF` (see [`reproducibility_and_methodology_guide.md`](docs/research/reproducibility_and_methodology_guide.md)).
 
-3. Apply Alembic migrations (`001_mvp_core`):
-
+### C. Local Environment, Migrations & App Startup
+1. Copy [`backend/.env.example`](backend/.env.example) to `backend/.env` (never commit `.env`), configure `DATABASE_URL` (e.g., `sqlite:///./diaprevent_dev.db` or PostgreSQL) and `MODEL_BUNDLE_DIR=../artifacts/bundle`, and optionally copy [`frontend/.env.example`](frontend/.env.example) to `frontend/.env`.
+2. Run database migrations and start both servers:
 ```powershell
+# Terminal 1: Apply Alembic schema (`001_mvp_core`) and start FastAPI API
 cd backend
 ..\.venv\Scripts\python.exe -m alembic upgrade head
-..\.venv\Scripts\python.exe -m alembic current
-```
-
-### Launching Backend, Optional AI Coach Provider & Frontend
-
-```powershell
-# Terminal 1 — FastAPI API (run inside backend/)
-cd backend
 ..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# Terminal 2 — Vite Frontend (proxies /api and /health to 127.0.0.1:8000)
+# Terminal 2: Start Vite dev server (proxies /api and /health to 127.0.0.1:8000)
 cd frontend
 npm run dev
 ```
 
-- **Optional AI Coach LLM Provider (`U1`):** Leave `LLM_PROVIDER=none` to fail closed (`503 LLM_UNAVAILABLE`) on non-emergency prompts while still triggering deterministic pre-LLM emergency guidance. To enable grounded natural-language replies, set `LLM_PROVIDER=openai` or `gemini` with `LLM_API_KEY` and `LLM_MODEL` (or optional local `LLM_PROVIDER=ollama`).
+### D. Local Docker Compose Deployment (`127.0.0.1:8080`)
+1. Copy [`.env.compose.example`](.env.compose.example) to `.env.compose` and replace `POSTGRES_PASSWORD` and `JWT_SECRET_KEY` (`>= 32` random URL-safe characters).
+2. Ensure `HOST_MODEL_BUNDLE_DIR` points to verified `artifacts/bundle/`, then validate and start locally:
+```powershell
+docker compose --env-file .env.compose config --quiet
+docker compose --env-file .env.compose up -d --build
+```
+Access locally at `http://127.0.0.1:8080` (`postgres` and `backend` stay unexposed on the private Compose network).
 
-### Verification Commands
+---
+
+## 5. Verification & Testing Commands
 
 ```powershell
+# Python package integrity, bytecode compilation, Ruff & strict MyPy
 .\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m compileall -q backend/app backend/tests scripts src tests
 .\.venv\Scripts\python.exe -m ruff check backend/app backend/tests scripts
 .\.venv\Scripts\python.exe -m ruff format --check backend/app backend/tests scripts
 .\.venv\Scripts\python.exe -m mypy backend/app
-.\.venv\Scripts\python.exe -m pytest -v
+
+# Research suite (`56` tests) and backend suite (`109` tests; set DIAPREVENT_TEST_POSTGRES_URL for live PG16)
+.\.venv\Scripts\python.exe -m pytest tests -v
+.\.venv\Scripts\python.exe -m pytest backend/tests -v
+
+# Frontend unit tests (`6` Vitest), TypeScript + Vite build, and Playwright desktop/mobile E2E (`4` specs)
 npm --prefix frontend test
 npm --prefix frontend run build
+npm --prefix frontend run test:e2e
+
+# Git hygiene
 git diff --check
 ```
 
-### Known MVP Limitations & Troubleshooting
+---
 
-- **Operational Infrastructure Deferred:** Password resets use `DevEmailSink` in `development`/`test` (SMTP transport is deferred in staging/production). Rate limiting uses single-process `InMemoryRateLimiter` (Redis is required before horizontal multi-worker deployment). Live PostgreSQL migration testing (`pytest -m postgresql`) requires setting `DIAPREVENT_TEST_POSTGRES_URL` to a disposable PostgreSQL instance; SQLite and offline PostgreSQL DDL compilation are verified by default.
-- **Secondary Extensions Deferred:** Tables `medical_reports`, `extracted_report_values`, `health_measurements`, `activity_logs`, `lifestyle_logs` and OCR/wearables remain out of Core First MVP scope.
-- **Troubleshooting:** If `/health/ready` returns `503` with `ml_inference: "unavailable"`, re-run `scripts/bootstrap_model_bundle.py --verify-only` and check `MODEL_BUNDLE_DIR`. If Windows Git hits SChannel root errors on `push`/`ls-remote`, pass `-c http.sslBackend=openssl -c http.version=HTTP/1.1` per command without disabling SSL verification.
+## 6. Known Operational & Research Limitations
 
-## Attribution & Licensing
-
-- **Repository Attribution:** CDC Diabetes Health Indicators, UCI Machine Learning Repository (Dataset ID `891`, DOI `10.24432/C53919`), derived from CDC BRFSS 2014 survey data (`https://www.cdc.gov/brfss/annual_data/annual_2014.html`).
-- **License & Redistribution:** The official UCI dataset page states *"See linked dataset for licensing info"* without an explicit standalone redistribution grant. Accordingly, `data/raw/` is excluded via `.gitignore` and data is retrieved directly from UCI.
+- **Not Clinical or Production-Ready for Public Deployment:** Public deployment remains **blocked** pending external TLS ingress, production SMTP integration (currently `DeferredProductionEmailSink`), Redis-backed multi-worker rate limiting (currently single-process `InMemoryRateLimiter`), trusted-proxy client IP forwarding behind reverse proxies, automated off-host PostgreSQL backup/restore drills, monitoring/alerting, and external LLM API testing (`LLM_API_KEY` not configured on host).
+- **Deferred Secondary Scope:** Five planned extension tables (`medical_reports`, `extracted_report_values`, `health_measurements`, `activity_logs`, `lifestyle_logs`) and OCR/wearables are outside the Core MVP scope.
+- **License & Redistribution:** Following UCI Dataset ID `891` metadata (*"See linked dataset for licensing info"*), `data/raw/` is excluded via `.gitignore` and acquired directly from UCI.
