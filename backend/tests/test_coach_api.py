@@ -45,6 +45,8 @@ def _create_test_app(tmp_path: Path, *, coach_rate_limit: int = 30):
         JWT_SECRET_KEY="C" * 48,
         CORS_ALLOWED_ORIGINS=["http://localhost:5173"],
         MODEL_BUNDLE_DIR=str(selected_bundle) if selected_bundle.is_dir() else None,
+        LLM_PROVIDER="none",
+        LLM_API_KEY=None,
         COACH_RATE_LIMIT_PER_HOUR=coach_rate_limit,
     )
     return create_app(cfg)

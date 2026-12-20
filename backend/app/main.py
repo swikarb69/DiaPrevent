@@ -8,19 +8,127 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.router import build_api_v1_router
 from app.api.routes.health import router as health_router
 from app.core.config import Settings, get_settings
 from app.core.exceptions import register_exception_handlers
-from app.core.logging import configure_logging, reset_request_id, set_request_id
+from app.core.logging import configure_logging, get_request_id, reset_request_id, set_request_id
 from app.core.rate_limit import InMemoryRateLimiter
 from app.db.session import DatabaseManager
+from app.schemas.errors import ErrorDetail, ErrorResponse
 from app.services.llm_client import build_llm_client
 from app.services.ml_service import MLInferenceService
 from app.services.password_reset_service import build_email_sink
+
+
+class _PayloadTooLargeError(Exception):
+    """Internal signal raised when streamed HTTP request body exceeds MAX_REQUEST_BODY_BYTES."""
+
+
+class MaxRequestBodySizeMiddleware:
+    """Reject oversized HTTP request payloads early before full JSON deserialization."""
+
+    def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        headers = scope.get("headers", ())
+        for raw_name, raw_value in headers:
+            if raw_name.lower() == b"content-length":
+                try:
+                    content_length = int(raw_value.decode("ascii"))
+                except (UnicodeDecodeError, ValueError):
+                    await self._send_error(
+                        scope,
+                        receive,
+                        send,
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        code="INVALID_CONTENT_LENGTH",
+                        message="Malformed Content-Length header.",
+                    )
+                    return
+                if content_length > self.max_bytes:
+                    await self._send_error(
+                        scope,
+                        receive,
+                        send,
+                        status_code=status.HTTP_413_CONTENT_TOO_LARGE
+                        if hasattr(status, "HTTP_413_CONTENT_TOO_LARGE")
+                        else 413,
+                        code="PAYLOAD_TOO_LARGE",
+                        message=f"Request payload exceeds {self.max_bytes} byte limit.",
+                    )
+                    return
+
+        received_bytes = 0
+        response_started = False
+
+        async def _limited_receive() -> Message:
+            nonlocal received_bytes
+            message = await receive()
+            if message.get("type") == "http.request":
+                chunk = message.get("body", b"")
+                received_bytes += len(chunk)
+                if received_bytes > self.max_bytes:
+                    raise _PayloadTooLargeError()
+            return message
+
+        async def _tracked_send(message: Message) -> None:
+            nonlocal response_started
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, _limited_receive, _tracked_send)
+        except _PayloadTooLargeError:
+            if not response_started:
+                await self._send_error(
+                    scope,
+                    receive,
+                    send,
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE
+                    if hasattr(status, "HTTP_413_CONTENT_TOO_LARGE")
+                    else 413,
+                    code="PAYLOAD_TOO_LARGE",
+                    message=f"Request payload exceeds {self.max_bytes} byte limit.",
+                )
+
+    @staticmethod
+    async def _send_error(
+        scope: Scope,
+        receive: Receive,
+        send: Send,
+        *,
+        status_code: int,
+        code: str,
+        message: str,
+    ) -> None:
+        state = scope.get("state")
+        if isinstance(state, dict):
+            req_id = state.get("request_id")
+        else:
+            req_id = getattr(state, "request_id", None) if state is not None else None
+        envelope = ErrorResponse(
+            error=ErrorDetail(
+                code=code,
+                message=message,
+                details=None,
+                request_id=req_id or get_request_id(),
+            )
+        )
+        response = JSONResponse(status_code=status_code, content=envelope.model_dump())
+        await response(scope, receive, send)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -73,6 +181,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.initialized = True
 
     application.add_middleware(
+        MaxRequestBodySizeMiddleware,
+        max_bytes=resolved_settings.MAX_REQUEST_BODY_BYTES,
+    )
+    application.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.CORS_ALLOWED_ORIGINS,
         allow_credentials=True,
@@ -108,7 +220,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "Strict-Transport-Security",
                 "max-age=31536000; includeSubDomains",
             )
-        if request.url.path.startswith(resolved_settings.API_V1_PREFIX):
+        if request.url.path.startswith(resolved_settings.API_V1_PREFIX) or request.url.path.startswith(
+            "/health"
+        ):
             response.headers.setdefault("Cache-Control", "no-store")
             response.headers.setdefault("Pragma", "no-cache")
             response.headers.setdefault(

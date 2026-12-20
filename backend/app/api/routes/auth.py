@@ -73,10 +73,12 @@ def _clear_refresh_cookie(response: Response, *, settings: Settings) -> None:
 
 
 def _verify_cookie_csrf_origin(request: Request, *, settings: Settings) -> None:
-    """Enforce Origin/Referer allowlist when supplied on cookie-authenticated endpoints."""
+    """Enforce Origin/Referer allowlist on cookie-authenticated endpoints."""
     allowed = set(settings.CORS_ALLOWED_ORIGINS)
     if "*" in allowed:
         return
+    if settings.FRONTEND_BASE_URL:
+        allowed.add(settings.FRONTEND_BASE_URL.rstrip("/"))
 
     origin = request.headers.get("Origin")
     if origin:
@@ -105,6 +107,14 @@ def _verify_cookie_csrf_origin(request: Request, *, settings: Settings) -> None:
                 code="CSRF_ORIGIN_MISMATCH",
                 message="Cross-origin cookie request is not permitted.",
             )
+        return
+
+    if settings.APP_ENV in ("staging", "production"):
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="CSRF_ORIGIN_MISMATCH",
+            message="Missing Origin or Referer header on cookie-authenticated request.",
+        )
 
 
 @router.post(

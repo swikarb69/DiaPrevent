@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     HOST: str = Field(default="127.0.0.1", min_length=1, max_length=255)
     PORT: int = Field(default=8000, ge=1, le=65535)
     LOG_LEVEL: str = "INFO"
+    TRUSTED_PROXY_COUNT: int = Field(default=0, ge=0, le=5)
+    MAX_REQUEST_BODY_BYTES: int = Field(default=1_048_576, ge=4096, le=10_485_760)
     CORS_ALLOWED_ORIGINS: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
     )

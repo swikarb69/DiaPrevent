@@ -209,7 +209,7 @@ class MLInferenceService:
                     )
                     if expected_bg_sha and compute_file_sha256(bg_path) != str(expected_bg_sha).upper():
                         raise ValueError("shap_background_100.npz SHA-256 verification failed.")
-                with np.load(bg_path, allow_pickle=True) as npz:
+                with np.load(bg_path, allow_pickle=False) as npz:
                     xt_bg = np.asarray(npz["xt_bg"], dtype=np.float64)
                 shap_explainer = shap.TreeExplainer(
                     xgb_model,
