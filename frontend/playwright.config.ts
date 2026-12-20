@@ -22,6 +22,7 @@ function resolveBrowserChannel(): "chrome" | "msedge" | undefined {
 }
 
 const channel = resolveBrowserChannel();
+const externalBaseUrl = process.env.PLAYWRIGHT_BASE_URL?.trim();
 
 export default defineConfig({
   testDir: "./e2e",
@@ -34,7 +35,7 @@ export default defineConfig({
   },
   reporter: [["list"]],
   use: {
-    baseURL: "http://127.0.0.1:5174",
+    baseURL: externalBaseUrl || "http://127.0.0.1:5174",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
@@ -56,25 +57,27 @@ export default defineConfig({
       },
     },
   ],
-  webServer: [
-    {
-      command: "..\\.venv\\Scripts\\python.exe ..\\scripts\\run_e2e_backend.py",
-      url: "http://127.0.0.1:8011/health/ready",
-      timeout: 60_000,
-      reuseExistingServer: false,
-      env: {
-        E2E_BACKEND_PORT: "8011",
-        E2E_FRONTEND_PORT: "5174",
-      },
-    },
-    {
-      command: "npm run dev -- --host 127.0.0.1 --port 5174 --strictPort",
-      url: "http://127.0.0.1:5174/",
-      timeout: 60_000,
-      reuseExistingServer: false,
-      env: {
-        VITE_PROXY_TARGET: "http://127.0.0.1:8011",
-      },
-    },
-  ],
+  webServer: externalBaseUrl
+    ? undefined
+    : [
+        {
+          command: "..\\.venv\\Scripts\\python.exe ..\\scripts\\run_e2e_backend.py",
+          url: "http://127.0.0.1:8011/health/ready",
+          timeout: 60_000,
+          reuseExistingServer: false,
+          env: {
+            E2E_BACKEND_PORT: "8011",
+            E2E_FRONTEND_PORT: "5174",
+          },
+        },
+        {
+          command: "npm run dev -- --host 127.0.0.1 --port 5174 --strictPort",
+          url: "http://127.0.0.1:5174/",
+          timeout: 60_000,
+          reuseExistingServer: false,
+          env: {
+            VITE_PROXY_TARGET: "http://127.0.0.1:8011",
+          },
+        },
+      ],
 });

@@ -13,7 +13,24 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
   }, testInfo) => {
     const email = uniqueEmail("adult", testInfo.project.name);
     const pageErrors: string[] = [];
+    const failedRequests: string[] = [];
+    const unexpectedServerErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("requestfailed", (req) => {
+      const reason = req.failure()?.errorText ?? "";
+      if (reason !== "net::ERR_ABORTED") {
+        failedRequests.push(`${req.method()} ${req.url()} (${reason})`);
+      }
+    });
+    page.on("response", (resp) => {
+      if (resp.status() >= 500) {
+        const isExpectedCoach503 =
+          resp.status() === 503 && resp.url().includes("/api/v1/coach/conversations/");
+        if (!isExpectedCoach503) {
+          unexpectedServerErrors.push(`${resp.status()} ${resp.url()}`);
+        }
+      }
+    });
 
     // 1. Protected route redirects unauthenticated user to /auth
     await page.goto("/dashboard");
@@ -74,8 +91,10 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
     await page.getByRole("button", { name: /^Sign In$/i }).last().click();
     await expect(page).toHaveURL(/\/dashboard$/);
 
-    // 5. Navigate to Assessment Wizard -> blocked until Research ML Disclaimer is accepted
-    await page.goto("/assessment/new");
+    // 5. Navigate via primary nav link to Assessment Wizard -> blocked until Research ML Disclaimer is accepted
+    const nav = page.getByRole("navigation", { name: "Primary Navigation" });
+    await nav.getByRole("link", { name: "Research Check" }).click();
+    await expect(page).toHaveURL(/\/assessment\/new$/);
     await expect(page.getByText(/Research ML Consent Required/i)).toBeVisible();
     await page.getByRole("button", { name: /Accept Research ML Disclaimer/i }).click();
 
@@ -114,11 +133,13 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
     await expect(page.getByText(/Saved Survey Input Snapshot/i)).toBeVisible();
 
     // Dashboard now reflects 1 completed assessment
-    await page.goto("/dashboard");
+    await nav.getByRole("link", { name: "Dashboard", exact: true }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByText(/Recent Assessment History/i)).toBeVisible();
 
     // 6. AI Coach: explicit consent prompt -> emergency triage -> fail-closed 503 when LLM_PROVIDER=none
-    await page.goto("/coach");
+    await nav.getByRole("link", { name: "AI Health Coach" }).click();
+    await expect(page).toHaveURL(/\/coach$/);
     await expect(page.getByText(/AI Coach Consent Required/i)).toBeVisible();
     await page.getByRole("button", { name: /Accept AI Coach Disclaimer/i }).click();
     await page.getByRole("button", { name: /New Conversation/i }).click();
@@ -134,7 +155,8 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
     await expect(page.getByRole("alert")).toContainText(/not configured|unavailable/i);
 
     // 7. Settings: profile update + consent revocation blocks assessment + JSON export + account deletion
-    await page.goto("/settings");
+    await nav.getByRole("link", { name: "Profile & Privacy" }).click();
+    await expect(page).toHaveURL(/\/settings$/);
     const overflowSettings = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth
     );
@@ -148,11 +170,13 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
     await page.getByRole("button", { name: /^Revoke$/i }).nth(1).click();
     await expect(page.getByText(/Recorded research_ml_disclaimer: Revoked/i)).toBeVisible();
 
-    await page.goto("/assessment/new");
+    await nav.getByRole("link", { name: "Research Check" }).click();
+    await expect(page).toHaveURL(/\/assessment\/new$/);
     await expect(page.getByText(/Research ML Consent Required/i)).toBeVisible();
 
     // Privacy export triggers downloadable JSON file
-    await page.goto("/settings");
+    await nav.getByRole("link", { name: "Profile & Privacy" }).click();
+    await expect(page).toHaveURL(/\/settings$/);
     const downloadPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: /Download Privacy Export/i }).click();
     const download = await downloadPromise;
@@ -164,6 +188,8 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
     await expect(page).toHaveURL(/\/auth$/);
 
     expect(pageErrors).toEqual([]);
+    expect(failedRequests).toEqual([]);
+    expect(unexpectedServerErrors).toEqual([]);
   });
 
   test("enforces ineligible pathways in UI for under-18, unsure, prediabetes, and diagnosed cohorts", async ({
@@ -176,9 +202,9 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
       { isAdult: true, status: "diagnosed_type2", expectedBanner: /Diagnosed Care Support Pathway \(Experimental Screening Disabled\)/i },
     ];
 
+    await page.goto("/auth");
     for (const cohort of cohorts) {
       const email = uniqueEmail(`cohort_${cohort.status}`, testInfo.project.name);
-      await page.goto("/auth");
       await page.getByRole("button", { name: /Create Account/i }).click();
       await page.getByLabel("Email Address").fill(email);
       await page.getByLabel(/Password \(12–128 characters\)/i).fill(PASSWORD);
@@ -195,7 +221,8 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
       await expect(page.getByText(cohort.expectedBanner)).toBeVisible();
       await expect(page.getByRole("link", { name: /New 21-Item Research Assessment/i })).toHaveCount(0);
 
-      await page.goto("/assessment/new");
+      await page.getByRole("navigation", { name: "Primary Navigation" }).getByRole("link", { name: "Research Check" }).click();
+      await expect(page).toHaveURL(/\/assessment\/new$/);
       await expect(page.getByText(cohort.expectedBanner)).toBeVisible();
       await expect(page.getByRole("button", { name: /Submit Experimental Assessment/i })).toHaveCount(0);
 
