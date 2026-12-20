@@ -1,14 +1,15 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
   AlertOctagon,
   BookOpen,
   CheckCircle2,
   ExternalLink,
+  MessageSquareHeart,
   MessageSquarePlus,
   Send,
 } from "lucide-react";
-import { ApiRequestError } from "../api/client";
+import { LoadingBlock, PageHeader, StateNotice } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import type {
   CoachConversation,
@@ -17,6 +18,13 @@ import type {
   CoachMessageListResponse,
   CoachMessageSendResponse,
 } from "../types/api";
+import { formatApiErrorMessage, formatPathway } from "../utils/labels";
+
+const STARTER_TOPICS: string[] = [
+  "What blood tests do clinicians use to evaluate prediabetes or diabetes?",
+  "What daily physical activity goals support cardiometabolic health?",
+  "How should I interpret a research operating-point band responsibly?",
+];
 
 export function CoachPage() {
   const { profile, authorizedRequest, refreshProfile } = useAuth();
@@ -29,12 +37,31 @@ export function CoachPage() {
   const [messages, setMessages] = useState<CoachMessage[]>([]);
   const [prompt, setPrompt] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadingMessages, setLoadingMessages] = useState(false);
   const [creatingConv, setCreatingConv] = useState(false);
   const [sending, setSending] = useState(false);
   const [consenting, setConsenting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+  const threadEndRef = useRef<HTMLDivElement | null>(null);
 
   const coachEligible = Boolean(profile?.eligibility?.eligible_for_ai_coach);
+
+  const loadConversations = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await authorizedRequest<CoachConversationListResponse>("/coach/conversations");
+      setConversations(res.items);
+      if (res.items.length > 0) {
+        setActiveConvId((prev) => prev ?? res.items[0].id);
+      }
+    } catch (err) {
+      setError(formatApiErrorMessage(err, "Failed to load conversations."));
+    } finally {
+      setLoading(false);
+    }
+  }, [authorizedRequest]);
 
   useEffect(() => {
     let active = true;
@@ -49,7 +76,7 @@ export function CoachPage() {
         }
       } catch (err) {
         if (active) {
-          setError(err instanceof ApiRequestError ? err.message : "Failed to load conversations.");
+          setError(formatApiErrorMessage(err, "Failed to load conversations."));
         }
       } finally {
         if (active) {
@@ -62,12 +89,31 @@ export function CoachPage() {
     };
   }, [authorizedRequest]);
 
+  const loadMessages = useCallback(
+    async (convId: string) => {
+      setLoadingMessages(true);
+      setError(null);
+      try {
+        const res = await authorizedRequest<CoachMessageListResponse>(
+          `/coach/conversations/${convId}/messages`
+        );
+        setMessages(res.messages);
+      } catch (err) {
+        setError(formatApiErrorMessage(err, "Failed to load message thread."));
+      } finally {
+        setLoadingMessages(false);
+      }
+    },
+    [authorizedRequest]
+  );
+
   useEffect(() => {
     if (!activeConvId) {
       setMessages([]);
       return;
     }
     let active = true;
+    setLoadingMessages(true);
     (async () => {
       try {
         const res = await authorizedRequest<CoachMessageListResponse>(
@@ -78,7 +124,11 @@ export function CoachPage() {
         }
       } catch (err) {
         if (active) {
-          setError(err instanceof ApiRequestError ? err.message : "Failed to load message thread.");
+          setError(formatApiErrorMessage(err, "Failed to load message thread."));
+        }
+      } finally {
+        if (active) {
+          setLoadingMessages(false);
         }
       }
     })();
@@ -87,7 +137,14 @@ export function CoachPage() {
     };
   }, [activeConvId, authorizedRequest]);
 
+  useEffect(() => {
+    if (messages.length > 0 && threadEndRef.current && typeof threadEndRef.current.scrollIntoView === "function") {
+      threadEndRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [messages.length]);
+
   const handleGrantCoachConsent = async () => {
+    if (consenting) return;
     setConsenting(true);
     setError(null);
     try {
@@ -101,14 +158,16 @@ export function CoachPage() {
       });
       await refreshProfile();
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : "Failed to record consent.");
+      setError(formatApiErrorMessage(err, "Failed to record consent."));
     } finally {
       setConsenting(false);
     }
   };
 
   const handleStartConversation = async (assessmentId: string | null = null) => {
+    if (creatingConv) return;
     setError(null);
+    setLastFailedPrompt(null);
     setCreatingConv(true);
     try {
       const created = await authorizedRequest<CoachConversation>("/coach/conversations", {
@@ -122,18 +181,18 @@ export function CoachPage() {
       setActiveConvId(created.id);
       setMessages([]);
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : "Could not start conversation.");
+      setError(formatApiErrorMessage(err, "Could not start conversation."));
     } finally {
       setCreatingConv(false);
     }
   };
 
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = prompt.trim();
-    if (!cleaned || !activeConvId) return;
+  const sendMessageContent = async (rawText: string) => {
+    const cleaned = rawText.trim();
+    if (!cleaned || !activeConvId || sending) return;
 
     setError(null);
+    setLastFailedPrompt(null);
     setSending(true);
     try {
       const res = await authorizedRequest<CoachMessageSendResponse>(
@@ -146,93 +205,118 @@ export function CoachPage() {
       setMessages((prev) => [...prev, res.user_message, res.message]);
       setPrompt("");
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : "Coach request failed.");
+      setLastFailedPrompt(cleaned);
+      setError(formatApiErrorMessage(err, "Coach request failed."));
     } finally {
       setSending(false);
     }
   };
 
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await sendMessageContent(prompt);
+  };
+
   if (loading) {
-    return <p className="text-sm text-slate-600">Loading AI Health Coach...</p>;
+    return <LoadingBlock label="Loading AI Health Coach threads..." />;
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">AI Health Coach</h1>
-          <p className="text-sm text-slate-600">
-            Retrieval-grounded CDC, NIDDK, ADA, and WHO health literacy guidance tailored to your pathway.
-          </p>
-        </div>
-
-        {coachEligible && (
-          <div className="flex gap-2">
-            {prelinkedAssessmentId && (
+      <PageHeader
+        icon={<MessageSquareHeart className="h-6 w-6 text-brand-600" aria-hidden="true" />}
+        title="AI Health Coach"
+        subtitle="Retrieval-grounded CDC, NIDDK, ADA, and WHO health literacy guidance tailored to your active pathway. Educational only — never overrides ML findings or diagnoses."
+        actions={
+          coachEligible ? (
+            <>
+              {prelinkedAssessmentId && (
+                <button
+                  type="button"
+                  disabled={creatingConv}
+                  onClick={() => handleStartConversation(prelinkedAssessmentId)}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-brand-600 bg-brand-50 px-3.5 py-2 text-xs font-semibold text-brand-800 hover:bg-brand-100 disabled:opacity-50"
+                >
+                  <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
+                  Discuss Linked Assessment
+                </button>
+              )}
               <button
                 type="button"
                 disabled={creatingConv}
-                onClick={() => handleStartConversation(prelinkedAssessmentId)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-brand-600 bg-brand-50 px-3.5 py-2 text-xs font-semibold text-brand-800 hover:bg-brand-100 disabled:opacity-50"
+                onClick={() => handleStartConversation(null)}
+                className="dp-btn-primary text-xs"
               >
-                <MessageSquarePlus className="h-4 w-4" />
-                Discuss Linked Assessment
+                <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
+                {creatingConv ? "Starting..." : "New Conversation"}
               </button>
-            )}
-            <button
-              type="button"
-              disabled={creatingConv}
-              onClick={() => handleStartConversation(null)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
-            >
-              <MessageSquarePlus className="h-4 w-4" />
-              {creatingConv ? "Starting..." : "New Conversation"}
-            </button>
-          </div>
-        )}
-      </div>
+            </>
+          ) : undefined
+        }
+      />
 
       {!coachEligible && (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950">
-          <h2 className="font-semibold">AI Coach Consent Required (`ai_coach_disclaimer`)</h2>
-          <p className="mt-1">
+          <h2 className="font-semibold">AI Coach Consent Required (ai_coach_disclaimer)</h2>
+          <p className="mt-1 leading-relaxed">
             To start or send messages to the AI Health Coach, explicitly accept the AI Health Coach disclaimer. DiaPrevent strips email, name, user UUIDs, and raw probabilities before sending prompts to any configured LLM provider and enforces pre/post medical safety rules.
           </p>
           <button
             type="button"
             onClick={handleGrantCoachConsent}
             disabled={consenting}
-            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+            className="dp-btn-primary mt-4"
           >
-            <CheckCircle2 className="h-4 w-4" />
+            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
             {consenting ? "Saving Consent..." : "Accept AI Coach Disclaimer (v2026.1)"}
           </button>
         </div>
       )}
 
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+        <StateNotice
+          tone="error"
+          onRetry={
+            lastFailedPrompt
+              ? () => {
+                  void sendMessageContent(lastFailedPrompt);
+                }
+              : activeConvId
+                ? () => {
+                    void loadMessages(activeConvId);
+                  }
+                : () => {
+                    void loadConversations();
+                  }
+          }
+          retryLabel={lastFailedPrompt ? "Retry Send" : "Retry"}
+        >
           {error}
-        </div>
+        </StateNotice>
       )}
 
       {coachEligible && (
         <div className="grid gap-4 lg:grid-cols-12">
-          <aside className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-4">
+          <aside className="dp-card p-4 lg:col-span-4">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Your Conversations ({conversations.length})
             </h2>
             {conversations.length === 0 ? (
-              <p className="mt-3 text-xs text-slate-500">
-                No conversations yet. Start a new thread to ask educational questions.
+              <p className="mt-3 text-xs leading-relaxed text-slate-600">
+                No conversations yet. Click <strong>New Conversation</strong> above to begin an educational thread.
               </p>
             ) : (
-              <ul className="mt-3 space-y-2">
+              <ul className="mt-3 max-h-60 space-y-2 overflow-y-auto lg:max-h-[420px]">
                 {conversations.map((conv) => (
                   <li key={conv.id}>
                     <button
                       type="button"
-                      onClick={() => setActiveConvId(conv.id)}
+                      onClick={() => {
+                        setError(null);
+                        setLastFailedPrompt(null);
+                        setActiveConvId(conv.id);
+                      }}
+                      aria-current={activeConvId === conv.id ? "true" : undefined}
                       className={`w-full rounded-xl border px-3 py-2.5 text-left text-xs transition ${
                         activeConvId === conv.id
                           ? "border-brand-500 bg-brand-50 text-brand-950"
@@ -240,8 +324,9 @@ export function CoachPage() {
                       }`}
                     >
                       <div className="font-semibold">{conv.title ?? "Untitled Thread"}</div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        {conv.pathway_mode} &bull; {new Date(conv.updated_at).toLocaleDateString()}
+                      <div className="mt-0.5 text-[11px] text-slate-600">
+                        {formatPathway(conv.pathway_mode)} &bull;{" "}
+                        {new Date(conv.updated_at).toLocaleDateString()}
                       </div>
                     </button>
                   </li>
@@ -250,31 +335,47 @@ export function CoachPage() {
             )}
           </aside>
 
-          <section className="flex min-h-[420px] flex-col rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-8">
-            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+          <section className="dp-card flex min-h-[430px] flex-col lg:col-span-8">
+            <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
               {!activeConvId ? (
-                <p className="text-sm text-slate-500">
-                  Select or create a conversation on the left to begin.
-                </p>
+                <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-600">
+                  Select an existing conversation or start a new one to ask preventive health questions. Urgent symptom checks work deterministically even before an LLM provider is configured.
+                </div>
+              ) : loadingMessages ? (
+                <LoadingBlock label="Loading conversation messages..." />
               ) : messages.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
-                  Ask about HbA1c / fasting glucose lab testing, nutrition, physical activity, or understanding your survey operating-point category.
+                <div className="space-y-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-5 text-sm text-slate-700">
+                  <p className="text-center text-slate-600">
+                    Ask about HbA1c / fasting glucose lab testing, nutrition, physical activity, or understanding your survey operating-point category.
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {STARTER_TOPICS.map((topic) => (
+                      <button
+                        key={topic}
+                        type="button"
+                        onClick={() => setPrompt(topic)}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-left text-xs font-medium text-slate-700 hover:border-brand-500 hover:bg-brand-50 hover:text-brand-900"
+                      >
+                        {topic}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ) : (
                 messages.map((msg) => (
-                  <div
+                  <article
                     key={msg.id}
                     className={`rounded-2xl p-4 text-sm ${
                       msg.role === "user"
-                        ? "ml-8 bg-brand-600 text-white"
+                        ? "ml-6 bg-brand-600 text-white sm:ml-12"
                         : msg.emergency_triggered
-                          ? "mr-4 border-2 border-rose-500 bg-rose-50 text-rose-950"
-                          : "mr-4 border border-slate-200 bg-slate-50 text-slate-900"
+                          ? "mr-2 border-2 border-rose-500 bg-rose-50 text-rose-950 sm:mr-6"
+                          : "mr-2 border border-slate-200 bg-slate-50 text-slate-900 sm:mr-6"
                     }`}
                   >
                     {msg.emergency_triggered && (
                       <div className="mb-2 flex items-center gap-2 font-bold text-rose-800">
-                        <AlertOctagon className="h-5 w-5" />
+                        <AlertOctagon className="h-5 w-5 shrink-0" aria-hidden="true" />
                         Urgent Safety Guidance Triggered
                       </div>
                     )}
@@ -282,8 +383,8 @@ export function CoachPage() {
 
                     {msg.citations.length > 0 && (
                       <div className="mt-3 border-t border-slate-200/80 pt-2.5">
-                        <p className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                          <BookOpen className="h-3.5 w-3.5" /> Grounded Public-Health Sources
+                        <p className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                          <BookOpen className="h-3.5 w-3.5" aria-hidden="true" /> Grounded Public-Health Sources
                         </p>
                         <ul className="space-y-1 text-xs">
                           {msg.citations.map((cit) => (
@@ -295,7 +396,7 @@ export function CoachPage() {
                                 className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"
                               >
                                 {cit.title}
-                                <ExternalLink className="h-3 w-3" />
+                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
                               </a>
                             </li>
                           ))}
@@ -304,16 +405,17 @@ export function CoachPage() {
                     )}
 
                     {msg.role !== "user" && (
-                      <p className="mt-2 text-[11px] text-slate-500">{msg.disclaimer}</p>
+                      <p className="mt-2 text-[11px] text-slate-600">{msg.disclaimer}</p>
                     )}
-                  </div>
+                  </article>
                 ))
               )}
+              <div ref={threadEndRef} />
             </div>
 
             {activeConvId && (
               <form onSubmit={handleSend} className="border-t border-slate-200 p-4">
-                <div className="flex gap-2">
+                <div className="flex flex-col gap-2 sm:flex-row">
                   <label htmlFor="coach-prompt-input" className="sr-only">
                     Educational health question
                   </label>
@@ -324,20 +426,23 @@ export function CoachPage() {
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
                     placeholder="Ask an educational question (max 2000 chars)..."
-                    className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-brand-600 focus:outline-none"
+                    className="dp-input flex-1"
                   />
                   <button
                     type="submit"
                     disabled={sending || !prompt.trim()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+                    className="dp-btn-primary shrink-0"
                   >
-                    <Send className="h-4 w-4" />
+                    <Send className="h-4 w-4" aria-hidden="true" />
                     {sending ? "Sending..." : "Send"}
                   </button>
                 </div>
-                <p className="mt-1.5 text-[11px] text-slate-500">
-                  Educational information only — never medical advice, diagnosis, or prescription dosing.
-                </p>
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                  <span>
+                    Educational information only — never medical advice, diagnosis, or prescription dosing.
+                  </span>
+                  <span className="tabular-nums">{prompt.length} / 2000</span>
+                </div>
               </form>
             )}
           </section>
