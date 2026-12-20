@@ -6,13 +6,14 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
-COPY index.html tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts tailwind.config.js postcss.config.js ./
+COPY index.html tsconfig.json tsconfig.app.json vite.config.ts tailwind.config.js postcss.config.js ./
 COPY src ./src
 RUN npm run build
 
 # Stage 2: Serve static assets & reverse-proxy `/api/` and `/health/` with unprivileged nginx
 FROM nginxinc/nginx-unprivileged:1.27-alpine
 
+COPY nginx-security-headers.conf /etc/nginx/security-headers.conf
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 
