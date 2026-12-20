@@ -1,9 +1,11 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, KeyRound, Lock, ShieldCheck } from "lucide-react";
-import { apiRequest, ApiRequestError } from "../api/client";
+import { AlertTriangle, CheckCircle2, Eye, EyeOff, KeyRound, Lock, ShieldCheck } from "lucide-react";
+import { apiRequest } from "../api/client";
+import { StateNotice } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import type { CareStatus, ConsentType } from "../types/api";
+import { formatApiErrorMessage } from "../utils/labels";
 
 type AuthMode = "login" | "register" | "reset";
 
@@ -11,12 +13,12 @@ const CARE_STATUS_OPTIONS: Array<{ value: CareStatus; label: string; hint: strin
   {
     value: "none",
     label: "No known diabetes or prediabetes diagnosis",
-    hint: "Eligible for adult (18+) experimental research ML assessment with consents.",
+    hint: "Eligible for adult (18+) experimental research ML assessment once consents are accepted.",
   },
   {
     value: "unsure",
     label: "Unsure of current diabetes status",
-    hint: "Routes to educational clarification pathway encouraging lab evaluation; ML disabled.",
+    hint: "Routes to educational clarification pathway encouraging clinical lab evaluation; ML disabled.",
   },
   {
     value: "prediabetes",
@@ -52,6 +54,7 @@ export function AuthPage() {
   const [mode, setMode] = useState<AuthMode>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [isAdult, setIsAdult] = useState<boolean>(true);
   const [careStatus, setCareStatus] = useState<CareStatus>("none");
@@ -64,6 +67,7 @@ export function AuthPage() {
   // Password reset state
   const [resetToken, setResetToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
@@ -71,13 +75,14 @@ export function AuthPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg(null);
     setSubmitting(true);
     try {
       await login(email.trim(), password);
       navigate("/dashboard");
     } catch (err) {
-      setErrorMsg(err instanceof ApiRequestError ? err.message : "Unable to sign in.");
+      setErrorMsg(formatApiErrorMessage(err, "Unable to sign in. Check your credentials."));
     } finally {
       setSubmitting(false);
     }
@@ -85,6 +90,7 @@ export function AuthPage() {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg(null);
     if (!privacyAccepted) {
       setErrorMsg("Explicit acceptance of the Privacy Policy is required to create an account.");
@@ -112,7 +118,7 @@ export function AuthPage() {
       });
       navigate("/dashboard");
     } catch (err) {
-      setErrorMsg(err instanceof ApiRequestError ? err.message : "Registration failed.");
+      setErrorMsg(formatApiErrorMessage(err, "Registration failed. Review your inputs and try again."));
     } finally {
       setSubmitting(false);
     }
@@ -120,6 +126,7 @@ export function AuthPage() {
 
   const handleResetRequest = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg(null);
     setResetNotice(null);
     setSubmitting(true);
@@ -130,7 +137,7 @@ export function AuthPage() {
       });
       setResetNotice(res.message);
     } catch (err) {
-      setErrorMsg(err instanceof ApiRequestError ? err.message : "Reset request failed.");
+      setErrorMsg(formatApiErrorMessage(err, "Reset request failed."));
     } finally {
       setSubmitting(false);
     }
@@ -138,6 +145,7 @@ export function AuthPage() {
 
   const handleResetConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg(null);
     setResetNotice(null);
     setSubmitting(true);
@@ -150,18 +158,18 @@ export function AuthPage() {
       setResetToken("");
       setNewPassword("");
     } catch (err) {
-      setErrorMsg(err instanceof ApiRequestError ? err.message : "Password reset confirmation failed.");
+      setErrorMsg(formatApiErrorMessage(err, "Password reset confirmation failed."));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-brand-50/40 to-slate-100 px-4 py-10">
+    <div className="min-h-screen border-t-4 border-brand-600 bg-slate-50 px-4 py-8 sm:py-12">
       <div className="mx-auto grid max-w-5xl gap-8 lg:grid-cols-12 lg:items-start">
-        <section className="space-y-6 lg:col-span-5 lg:pt-4">
+        <section className="space-y-6 lg:col-span-5 lg:pt-3">
           <div className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-white px-3 py-1 text-xs font-semibold text-brand-800 shadow-sm">
-            <ShieldCheck className="h-4 w-4 text-brand-600" />
+            <ShieldCheck className="h-4 w-4 text-brand-600" aria-hidden="true" />
             University Research &amp; Health Literacy Platform
           </div>
           <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
@@ -171,9 +179,9 @@ export function AuthPage() {
             Explore how cross-sectional lifestyle, health-status, and demographic indicators relate to diabetes-related status in U.S. adult BRFSS survey data, supported by transparent SHAP explanations and citation-grounded educational coaching.
           </p>
 
-          <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-sm text-amber-950">
+          <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/90 p-4 text-sm text-amber-950">
             <div className="flex items-center gap-2 font-semibold">
-              <AlertTriangle className="h-4 w-4 text-amber-700" />
+              <AlertTriangle className="h-4 w-4 text-amber-700" aria-hidden="true" />
               Important Scientific Boundaries
             </div>
             <ul className="list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-amber-900">
@@ -185,8 +193,11 @@ export function AuthPage() {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 lg:col-span-7">
-          <div className="mb-6 flex gap-2 border-b border-slate-200 pb-3">
+        <section className="dp-card p-6 sm:p-8 lg:col-span-7">
+          <div
+            aria-label="Authentication Mode"
+            className="mb-6 flex flex-wrap gap-2 border-b border-slate-200 pb-3"
+          >
             {(
               [
                 ["login", "Sign In"],
@@ -197,12 +208,13 @@ export function AuthPage() {
               <button
                 key={key}
                 type="button"
+                aria-pressed={mode === key}
                 onClick={() => {
                   setMode(key);
                   setErrorMsg(null);
                   setResetNotice(null);
                 }}
-                className={`rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
+                className={`min-h-[40px] rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
                   mode === key
                     ? "bg-brand-600 text-white"
                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
@@ -214,17 +226,18 @@ export function AuthPage() {
           </div>
 
           {errorMsg && (
-            <div
-              role="alert"
-              className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
-            >
-              {errorMsg}
+            <div className="mb-4">
+              <StateNotice tone="error">{errorMsg}</StateNotice>
             </div>
           )}
 
           {resetNotice && (
-            <div className="mb-4 flex items-start gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" />
+            <div
+              role="status"
+              aria-live="polite"
+              className="mb-4 flex items-start gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900"
+            >
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" aria-hidden="true" />
               <span>{resetNotice}</span>
             </div>
           )}
@@ -233,39 +246,49 @@ export function AuthPage() {
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
                 <label htmlFor="login-email" className="block text-sm font-medium text-slate-700">
-                  Email Address
+                  Email Address <span className="text-rose-700" aria-hidden="true">*</span>
                 </label>
                 <input
                   id="login-email"
                   type="email"
+                  autoComplete="email"
                   required
+                  aria-invalid={Boolean(errorMsg)}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                  className="dp-input mt-1"
                   placeholder="you@example.edu"
                 />
               </div>
 
               <div>
                 <label htmlFor="login-password" className="block text-sm font-medium text-slate-700">
-                  Password
+                  Password <span className="text-rose-700" aria-hidden="true">*</span>
                 </label>
-                <input
-                  id="login-password"
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-                />
+                <div className="relative mt-1">
+                  <input
+                    id="login-password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    required
+                    aria-invalid={Boolean(errorMsg)}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="dp-input pr-11"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide entered characters" : "Reveal entered characters"}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={submitting}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
-              >
-                <Lock className="h-4 w-4" />
+              <button type="submit" disabled={submitting} className="dp-btn-primary w-full">
+                <Lock className="h-4 w-4" aria-hidden="true" />
                 {submitting ? "Signing in..." : "Sign In"}
               </button>
             </form>
@@ -276,15 +299,16 @@ export function AuthPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="reg-email" className="block text-sm font-medium text-slate-700">
-                    Email Address
+                    Email Address <span className="text-rose-700" aria-hidden="true">*</span>
                   </label>
                   <input
                     id="reg-email"
                     type="email"
+                    autoComplete="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-brand-600 focus:outline-none"
+                    className="dp-input mt-1"
                     placeholder="alex@example.edu"
                   />
                 </div>
@@ -295,35 +319,54 @@ export function AuthPage() {
                   <input
                     id="reg-name"
                     type="text"
+                    autoComplete="name"
                     maxLength={100}
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-brand-600 focus:outline-none"
+                    className="dp-input mt-1"
                     placeholder="Alex"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="reg-password" className="block text-sm font-medium text-slate-700">
-                  Password (12–128 characters)
-                </label>
-                <input
-                  id="reg-password"
-                  type="password"
-                  required
-                  minLength={12}
-                  maxLength={128}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-brand-600 focus:outline-none"
-                />
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="reg-password" className="block text-sm font-medium text-slate-700">
+                    Password (12–128 characters) <span className="text-rose-700" aria-hidden="true">*</span>
+                  </label>
+                  <span className="tabular-nums text-xs text-slate-500">
+                    {password.length} / 12+ chars
+                  </span>
+                </div>
+                <div className="relative mt-1">
+                  <input
+                    id="reg-password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    required
+                    minLength={12}
+                    maxLength={128}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="dp-input pr-11"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide entered characters" : "Reveal entered characters"}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
-                <span className="block text-sm font-semibold text-slate-800">Age Cohort Attestation</span>
+              <fieldset className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <legend className="px-1 text-sm font-semibold text-slate-800">
+                  Age Cohort Attestation
+                </legend>
                 <div className="flex flex-col gap-2 sm:flex-row sm:gap-4">
-                  <label className="flex items-center gap-2 text-sm text-slate-700">
+                  <label className="flex min-h-[36px] items-center gap-2 text-sm text-slate-700">
                     <input
                       type="radio"
                       name="age-cohort"
@@ -332,7 +375,7 @@ export function AuthPage() {
                     />
                     I am 18 years or older
                   </label>
-                  <label className="flex items-center gap-2 text-sm text-slate-700">
+                  <label className="flex min-h-[36px] items-center gap-2 text-sm text-slate-700">
                     <input
                       type="radio"
                       name="age-cohort"
@@ -342,7 +385,7 @@ export function AuthPage() {
                     I am under 18 (Youth Educational Mode)
                   </label>
                 </div>
-              </div>
+              </fieldset>
 
               <div>
                 <label htmlFor="reg-care-status" className="block text-sm font-medium text-slate-700">
@@ -352,7 +395,7 @@ export function AuthPage() {
                   id="reg-care-status"
                   value={careStatus}
                   onChange={(e) => setCareStatus(e.target.value as CareStatus)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-brand-600 focus:outline-none"
+                  className="dp-input mt-1"
                 >
                   {CARE_STATUS_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -360,7 +403,7 @@ export function AuthPage() {
                     </option>
                   ))}
                 </select>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1.5 text-xs text-slate-600">
                   {CARE_STATUS_OPTIONS.find((o) => o.value === careStatus)?.hint}
                 </p>
               </div>
@@ -402,11 +445,7 @@ export function AuthPage() {
                 </label>
               </div>
 
-              <button
-                type="submit"
-                disabled={submitting}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
-              >
+              <button type="submit" disabled={submitting} className="dp-btn-primary w-full">
                 {submitting ? "Creating account..." : "Create Account"}
               </button>
             </form>
@@ -418,25 +457,26 @@ export function AuthPage() {
                 <h2 className="text-sm font-semibold text-slate-800">1. Request Password Reset Token</h2>
                 <div>
                   <label htmlFor="reset-email" className="block text-sm font-medium text-slate-700">
-                    Account Email
+                    Account Email <span className="text-rose-700" aria-hidden="true">*</span>
                   </label>
                   <input
                     id="reset-email"
                     type="email"
+                    autoComplete="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                    className="dp-input mt-1"
                     placeholder="Account email"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
                 >
-                  <KeyRound className="h-4 w-4" />
-                  Send Reset Request
+                  <KeyRound className="h-4 w-4" aria-hidden="true" />
+                  {submitting ? "Sending request..." : "Send Reset Request"}
                 </button>
               </form>
 
@@ -444,7 +484,7 @@ export function AuthPage() {
                 <h2 className="text-sm font-semibold text-slate-800">2. Confirm Reset Token</h2>
                 <div>
                   <label htmlFor="reset-token" className="block text-sm font-medium text-slate-700">
-                    Single-Use Reset Token
+                    Single-Use Reset Token <span className="text-rose-700" aria-hidden="true">*</span>
                   </label>
                   <input
                     id="reset-token"
@@ -452,33 +492,40 @@ export function AuthPage() {
                     required
                     value={resetToken}
                     onChange={(e) => setResetToken(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                    className="dp-input mt-1"
                     placeholder="Paste single-use reset token"
                   />
                 </div>
                 <div>
                   <label htmlFor="reset-new-password" className="block text-sm font-medium text-slate-700">
-                    New Password (12–128 characters)
+                    New Password (12–128 characters) <span className="text-rose-700" aria-hidden="true">*</span>
                   </label>
-                  <input
-                    id="reset-new-password"
-                    type="password"
-                    required
-                    minLength={12}
-                    maxLength={128}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-                    placeholder="New password (12-128 chars)"
-                  />
+                  <div className="relative mt-1">
+                    <input
+                      id="reset-new-password"
+                      type={showNewPassword ? "text" : "password"}
+                      autoComplete="new-password"
+                      required
+                      minLength={12}
+                      maxLength={128}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="dp-input pr-11"
+                      placeholder="New password (12–128 chars)"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword((prev) => !prev)}
+                      aria-label={showNewPassword ? "Hide entered characters" : "Reveal entered characters"}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
-                  >
-                    Update Password
+                  <button type="submit" disabled={submitting} className="dp-btn-primary">
+                    {submitting ? "Updating password..." : "Update Password"}
                   </button>
                   <button
                     type="button"
