@@ -8,6 +8,8 @@ import { ResultCard } from "../components/ResultCard";
 import { AuthProvider } from "../context/AuthContext";
 import { AssessmentWizardPage } from "../pages/AssessmentWizardPage";
 import { CoachPage } from "../pages/CoachPage";
+import { DashboardPage } from "../pages/DashboardPage";
+import { SettingsPage } from "../pages/SettingsPage";
 import type { AssessmentResult } from "../types/api";
 
 describe("DiaPrevent Frontend MVP", () => {
@@ -443,5 +445,135 @@ describe("DiaPrevent Frontend MVP", () => {
     });
     expect(screen.getByRole("link", { name: /WHO Diabetes Key Facts/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/Educational health question/i)).toBeInTheDocument();
+  });
+
+  it("recovers from transient dashboard error via Retry and enforces deletion confirmation in SettingsPage", async () => {
+    let summaryAttempts = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/refresh")) {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: "user-4",
+              email: "retry@example.edu",
+              is_adult: true,
+              diabetes_care_status: "none",
+              pathway: "adult_assessment",
+            },
+            access_token: "tok-retry",
+            token_type: "bearer",
+            expires_in_sec: 900,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/profile")) {
+        return new Response(
+          JSON.stringify({
+            user_id: "user-4",
+            email: "retry@example.edu",
+            display_name: "Retry Tester",
+            is_adult: true,
+            diabetes_care_status: "none",
+            pathway: "adult_assessment",
+            preferred_units: "metric",
+            age_bracket_default: 6,
+            sex_default: 0,
+            onboarding_complete: true,
+            consents: {
+              privacy_policy: {
+                consent_type: "privacy_policy",
+                policy_version: "2026.1",
+                accepted: true,
+                recorded_at: "2026-12-17T00:00:00Z",
+              },
+              research_ml_disclaimer: null,
+              ai_coach_disclaimer: null,
+            },
+            eligibility: {
+              pathway: "adult_assessment",
+              eligible_for_research_ml: false,
+              eligible_for_ai_coach: false,
+              block_reason_code: "MISSING_REQUIRED_CONSENT",
+              block_message: "Consent needed",
+              missing_consents: ["research_ml_disclaimer"],
+              pathway_guidance: "Eligible once consented.",
+            },
+            created_at: "2026-12-17T00:00:00Z",
+            updated_at: "2026-12-17T00:00:00Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/privacy/consents")) {
+        return new Response(
+          JSON.stringify({ latest: {}, history: [] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/dashboard/summary")) {
+        summaryAttempts += 1;
+        if (summaryAttempts === 1) {
+          return new Response(
+            JSON.stringify({ error: { code: "TEMP_DOWN", message: "Temporary network blip" } }),
+            { status: 503, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            pathway: "adult_assessment",
+            diabetes_care_status: "none",
+            is_adult: true,
+            onboarding_complete: true,
+            eligible_for_research_ml: false,
+            eligible_for_ai_coach: false,
+            total_assessments: 0,
+            latest_assessment: null,
+            recent_assessments: [],
+            educational_notices: ["Adult research boundary."],
+            secondary_extensions_enabled: false,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("{}", { status: 200 });
+    });
+
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <MemoryRouter>
+        <AuthProvider>
+          <DashboardPage />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/Temporary network blip/i);
+    });
+    await user.click(screen.getByRole("button", { name: /Retry/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Welcome, Retry Tester/i)).toBeInTheDocument();
+    });
+    unmount();
+
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <SettingsPage />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Current Password Confirmation/i)).toBeInTheDocument();
+    });
+    const deleteBtn = screen.getByRole("button", { name: /Permanently Delete Account/i });
+    expect(deleteBtn).toBeDisabled();
+    await user.type(screen.getByLabelText(/Current Password Confirmation/i), "StrongPassphrase!2026");
+    expect(deleteBtn).toBeDisabled();
+    await user.click(screen.getByLabelText(/I understand this permanently deletes my account/i));
+    expect(deleteBtn).toBeEnabled();
   });
 });

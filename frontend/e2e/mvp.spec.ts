@@ -77,6 +77,29 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
     // Empty dashboard state shows 0 assessments cleanly
     await expect(page.getByText(/No assessment completed yet/i)).toBeVisible();
 
+    // Check skip-to-main-content keyboard link & responsive overflow across required breakpoints (`desktop` only)
+    if (testInfo.project.name === "chromium-desktop") {
+      const viewports = [
+        { width: 1440, height: 900 },
+        { width: 768, height: 1024 },
+        { width: 360, height: 800 },
+        { width: 1280, height: 800 },
+      ];
+      for (const vp of viewports) {
+        await page.setViewportSize(vp);
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth > window.innerWidth
+        );
+        expect(overflow, `Overflow at ${vp.width}x${vp.height}`).toBe(false);
+      }
+      await page.locator("body").focus();
+      await page.keyboard.press("Tab");
+      const firstFocusedHref = await page.evaluate(
+        () => (document.activeElement as HTMLAnchorElement | null)?.getAttribute("href") ?? ""
+      );
+      expect(firstFocusedHref).toBe("#main-content");
+    }
+
     // 4. Reload restores session via HttpOnly refresh cookie cleanly
     await page.reload();
     await expect(page).toHaveURL(/\/dashboard$/);
@@ -117,6 +140,13 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
     const activeId = await page.evaluate(() => document.activeElement?.id ?? "");
     expect(activeId).toBe("bmi-weight-kg");
 
+    // Verify numeric field validation rejects out-of-range days cleanly without cursor-zeroing bug
+    const mentInput = page.locator("#field-MentHlth");
+    await mentInput.fill("99");
+    await expect(page.getByText(/Enter a whole number between 0 and 30/i)).toBeVisible();
+    await mentInput.fill("2");
+    await expect(page.getByText(/Enter a whole number between 0 and 30/i)).toHaveCount(0);
+
     // Submit real 21-item assessment to verified XGBoost Primary C backend
     await page.getByRole("button", { name: /Submit Experimental Assessment/i }).click();
     await expect(page).toHaveURL(/\/assessments\/[0-9a-f-]+$/);
@@ -144,15 +174,20 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
     await page.getByRole("button", { name: /Accept AI Coach Disclaimer/i }).click();
     await page.getByRole("button", { name: /New Conversation/i }).click();
 
+    // Verify educational starter topic populates input without auto-sending
+    await page.getByRole("button", { name: /What blood tests do clinicians use/i }).click();
+    await expect(page.getByLabel("Educational health question")).toHaveValue(/blood tests/i);
+
     await page.getByLabel("Educational health question").fill("I have sudden chest pain and shortness of breath.");
     await page.getByRole("button", { name: /^Send$/i }).click();
     await expect(page.getByText(/Urgent Safety Guidance Triggered/i)).toBeVisible();
     await expect(page.getByRole("link", { name: /WHO Diabetes Key Facts/i })).toBeVisible();
 
-    // Normal question hits unconfigured LLM -> graceful 503 alert banner
+    // Normal question hits unconfigured LLM -> graceful 503 alert banner with Retry Send button
     await page.getByLabel("Educational health question").fill("What exercises support healthy blood sugar?");
     await page.getByRole("button", { name: /^Send$/i }).click();
     await expect(page.getByRole("alert")).toContainText(/not configured|unavailable/i);
+    await expect(page.getByRole("button", { name: /Retry Send/i })).toBeVisible();
 
     // 7. Settings: profile update + consent revocation blocks assessment + JSON export + account deletion
     await nav.getByRole("link", { name: "Profile & Privacy" }).click();
@@ -163,6 +198,8 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
     expect(overflowSettings).toBe(false);
 
     await page.getByLabel("Display Name").fill("Updated Browser User");
+    await page.getByLabel("Default Survey Age Bracket").selectOption("7");
+    await page.getByLabel("Default Survey Sex Code").selectOption("0");
     await page.getByRole("button", { name: /^Save Profile$/i }).click();
     await expect(page.getByText(/Profile and pathway settings updated/i)).toBeVisible();
 
@@ -182,9 +219,14 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe("diaprevent-data-export.json");
 
-    // Delete disposable account -> returns to /auth and credentials are permanently removed
+    // Verify destructive deletion requires explicit confirmation checkbox alongside password
+    const deleteBtn = page.getByRole("button", { name: /Permanently Delete Account/i });
+    await expect(deleteBtn).toBeDisabled();
     await page.getByLabel(/Current Password Confirmation/i).fill(PASSWORD);
-    await page.getByRole("button", { name: /Permanently Delete Account/i }).click();
+    await expect(deleteBtn).toBeDisabled();
+    await page.getByLabel(/I understand this permanently deletes my account/i).check();
+    await expect(deleteBtn).toBeEnabled();
+    await deleteBtn.click();
     await expect(page).toHaveURL(/\/auth$/);
 
     expect(pageErrors).toEqual([]);
