@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
 import { PathwayBanner } from "../components/PathwayBanner";
@@ -575,5 +575,159 @@ describe("DiaPrevent Frontend MVP", () => {
     expect(deleteBtn).toBeDisabled();
     await user.click(screen.getByLabelText(/I understand this permanently deletes my account/i));
     expect(deleteBtn).toBeEnabled();
+  });
+
+  it("enforces protected route redirects, password-reset URL scrubbing, and SPA navigation on React Router v7", async () => {
+    function LocationProbe() {
+      const loc = useLocation();
+      return <span data-testid="location-probe">{`${loc.pathname}${loc.search}`}</span>;
+    }
+
+    // 1. Unauthenticated protected route (/dashboard) redirects cleanly to /auth
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/refresh")) {
+        return new Response(
+          JSON.stringify({ error: { code: "UNAUTHORIZED", message: "No cookie" } }),
+          { status: 401, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("{}", { status: 200 });
+    });
+
+    const { unmount: unmountUnauth } = render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <AuthProvider>
+          <LocationProbe />
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("location-probe")).toHaveTextContent("/auth");
+    });
+    unmountUnauth();
+
+    // 2. Password reset link pre-fills reset token and scrubs sensitive query params immediately
+    const { unmount: unmountReset } = render(
+      <MemoryRouter initialEntries={["/auth?mode=reset&token=reset-token-demo-123456"]}>
+        <AuthProvider>
+          <LocationProbe />
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("location-probe")).toHaveTextContent("/auth");
+      expect(screen.getByDisplayValue("reset-token-demo-123456")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("location-probe").textContent).not.toContain("reset-token-demo-123456");
+    unmountReset();
+
+    // 3. Authenticated multi-route navigation (Dashboard -> Profile & Privacy Settings via NavLink)
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/refresh")) {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: "user-nav",
+              email: "nav@example.edu",
+              is_adult: true,
+              diabetes_care_status: "none",
+              pathway: "adult_assessment",
+            },
+            access_token: "tok-nav",
+            token_type: "bearer",
+            expires_in_sec: 900,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/profile")) {
+        return new Response(
+          JSON.stringify({
+            user_id: "user-nav",
+            email: "nav@example.edu",
+            display_name: "Nav Tester",
+            is_adult: true,
+            diabetes_care_status: "none",
+            pathway: "adult_assessment",
+            preferred_units: "metric",
+            age_bracket_default: 5,
+            sex_default: 0,
+            onboarding_complete: true,
+            consents: {
+              privacy_policy: {
+                consent_type: "privacy_policy",
+                policy_version: "2026.1",
+                accepted: true,
+                recorded_at: "2026-12-17T00:00:00Z",
+              },
+              research_ml_disclaimer: null,
+              ai_coach_disclaimer: null,
+            },
+            eligibility: {
+              pathway: "adult_assessment",
+              eligible_for_research_ml: false,
+              eligible_for_ai_coach: false,
+              block_reason_code: "MISSING_REQUIRED_CONSENT",
+              block_message: "Consent needed",
+              missing_consents: ["research_ml_disclaimer"],
+              pathway_guidance: "Eligible once consented.",
+            },
+            created_at: "2026-12-17T00:00:00Z",
+            updated_at: "2026-12-17T00:00:00Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/dashboard/summary")) {
+        return new Response(
+          JSON.stringify({
+            pathway: "adult_assessment",
+            diabetes_care_status: "none",
+            is_adult: true,
+            onboarding_complete: true,
+            eligible_for_research_ml: false,
+            eligible_for_ai_coach: false,
+            total_assessments: 0,
+            latest_assessment: null,
+            recent_assessments: [],
+            educational_notices: [],
+            secondary_extensions_enabled: false,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/privacy/consents")) {
+        return new Response(JSON.stringify({ latest: {}, history: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("{}", { status: 200 });
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/unknown-route"]}>
+        <AuthProvider>
+          <LocationProbe />
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("location-probe")).toHaveTextContent("/dashboard");
+      expect(screen.getByText(/Welcome, Nav Tester/i)).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("link", { name: /Profile & Privacy/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("location-probe")).toHaveTextContent("/settings");
+      expect(screen.getByLabelText(/Current Password Confirmation/i)).toBeInTheDocument();
+    });
   });
 });

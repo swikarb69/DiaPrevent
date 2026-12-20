@@ -47,10 +47,10 @@ None identified.
    - **Risk:** `extract_client_ip(request)` unconditionally returned `request.client.host`. Behind Render's edge/proxy layer, all external users share the ingress proxy socket IP, allowing a single abusive client to lock out all login, registration, and password-reset buckets globally and collapsing IP audit hashes.
    - **Remediation:** Added opt-in `TRUSTED_PROXY_COUNT` (`0..5`, default `0`) to `Settings` (`backend/.env.example`: `0`; `render.yaml` `diaprevent-api`: `"1"`). When `TRUSTED_PROXY_COUNT == 0`, forwarding headers remain strictly ignored. When `TRUSTED_PROXY_COUNT >= 1`, `extract_client_ip` parses right-to-left `X-Forwarded-For` hops validated strictly with `ipaddress.ip_address(...)`, ignoring arbitrary spoofed leftmost entries and malformed values.
 
-2. **`SEC-HIGH-02` — Production `react-router` / `react-router-dom` Advisory (`COMPENSATED / DEFERRED MAJOR UPGRADE`)**
-   - **Location:** [`frontend/package.json`](../frontend/package.json) (`react-router-dom@^6.28.0`)
-   - **Evidence (`npm --prefix frontend audit --omit=dev`):** Reports `2 vulnerabilities (1 moderate, 1 high)` in `react-router` (`6.0.0 - 7.18.2`): backslash/tab open-redirect normalization bypass in `<Link>`/`useNavigate`/`redirect()`, SSR `deserializeErrors()` constructor injection, and trailing-slash ReDoS in `matchPath`/`matchRoutes`. Remediating automatically via `npm audit fix --force` requires a breaking major upgrade to `react-router-dom@7.18.8`.
-   - **Compensating Controls & Risk Posture:** DiaPrevent builds as a purely client-side Vite SPA (zero SSR hydration or server `redirect()` execution), uses a small fixed set of literal internal routes, and never forwards untrusted query/input strings into `navigate(...)` or `<Link to=...>`. Retained `react-router-dom@6.28.0` for Phase 6 stability; major upgrade to v7 scheduled post-demonstration.
+2. **`SEC-HIGH-02` — Production `react-router` / `react-router-dom` Advisories (`RESOLVED — Phase 6.5.1`)**
+   - **Location:** [`frontend/package.json`](../frontend/package.json), [`frontend/package-lock.json`](../frontend/package-lock.json)
+   - **Prior Evidence (`react-router-dom@6.30.6` / `react-router@6.30.6`):** `npm --prefix frontend audit --omit=dev` reported `2 vulnerabilities (1 moderate, 1 high)` across `react-router` (`6.0.0 - 7.18.2`) and `react-router-dom` (`6.0.0-alpha.0 - 7.17.0`), covering `GHSA-wrjc-x8rr-h8h6` (`>=6.0.0 <7.18.0`, Moderate — backslash open redirect in `<Link>`/`useNavigate`, `CVE-2025-68470`), `GHSA-337j-9hxr-rhxg` (`>=6.4.0 <7.18.0`, Moderate — SSR `deserializeErrors()` constructor injection), `GHSA-7m2v-44vx-v55w` (`>=6.4.0 <7.18.3`, Moderate — tab open redirect in `redirect()`), and `GHSA-x8j4-g9rr-8j87` (`>=6.0.0 <7.18.3`, High — ReDoS in `matchPath`/`matchRoutes` trailing-slash handling). No patched React Router v6 release existed (`version-6` dist-tag ended at `6.30.6`).
+   - **Remediation:** Upgraded `react-router-dom` cleanly from `^6.28.0` (`6.30.6`) to `^7.18.8` (`7.18.8`, peer-compatible with `react >=18` / `react-dom >=18` / TypeScript `~5.6.3` / Vite `6.4.6`) without `--force`, updated `package-lock.json`, added SPA routing/redirect/reset-token scrubbing regression tests in [`App.test.tsx`](../frontend/src/test/App.test.tsx), and confirmed `npm --prefix frontend audit --omit=dev` now reports **`0` vulnerabilities**.
 
 ### Medium (`5` resolved)
 
@@ -82,15 +82,19 @@ None identified.
 
 8. **`SEC-LOW-01` — Host Environment Isolation in `test_coach_api.py` (`RESOLVED`)**
    - Explicitly pinned `LLM_PROVIDER="none"` and `LLM_API_KEY=None` in `_create_test_app()` inside [`backend/tests/test_coach_api.py`](../backend/tests/test_coach_api.py) so host shell Gemini variables never interfere with fail-closed test assertions.
-9. **`SEC-INFO-01` — Dev-Only Frontend Tooling Advisories (`TRIAGED`)**
-   - `npm --prefix frontend audit` reports `8 vulnerabilities (4 moderate, 1 high, 3 critical)` across full dependency tree, of which `6` (`tinypool`, `vite`, `esbuild`, `@vitest/mocker`, `vitest`, `vite-node`) are strictly development/test dependencies excluded from production Vite `dist/` bundles.
+9. **`SEC-INFO-01` — Dev-Only Frontend Tooling Advisories (`TRIAGED — NON-SHIPPED`)**
+   - `npm --prefix frontend audit` (full tree including `devDependencies`) reports **`6 vulnerabilities (3 moderate, 3 critical)`** strictly inside local/CI test and bundler development tooling (`tinypool <=2.1.1` [`GHSA-5gmw-xhrv-c9v3`, `GHSA-85c8-ppgw-ccpr`], `@vitest/mocker <=4.1.11` [`GHSA-82fw-gwwq-j7x9`, `GHSA-qxg6-89mg-rqv8`], nested `esbuild <=0.24.2` [`GHSA-67mh-4wv8-2f99`], nested `vite <=6.4.5`, `vite-node <=2.2.0-beta.2`, and `vitest <=4.1.10`). Fixing these automatically requires a breaking major bump to `vitest@5.1.2`. None of these packages are bundled into the static `frontend/dist/` output served in production (`npm --prefix frontend audit --omit=dev` = **`0` vulnerabilities**); Vite dev server is never exposed publicly.
 
 ---
 
 ## 3. Dependency Audit, Secret Hygiene & Research Checksums
 
 - **Tracked `.env` / Secret Check (`git ls-files "*.env*" "*secret*"`):** Only placeholder templates tracked (`.env.compose.example`, `backend/.env.example`, `frontend/.env.example`). Real `backend/.env` and `.env.local` remain ignored and untouched.
-- **Python Package Vulnerability Check:** `pip-audit` is not installed in the `.venv` environment (documented honestly; packages installed via `backend/requirements.txt` remain within bounded current releases such as `fastapi 0.168.1`, `PyJWT 2.15.1`, `cryptography/argon2-cffi 25.1.0`, `SQLAlchemy 2.0.59`, `httpx 0.29.0`).
+- **Python Package Vulnerability Check (`pip-audit`, isolated temporary `PYTHONPATH`):**
+  - Scanned all **`143` resolved direct and transitive `.venv` packages** (`pip freeze`) via isolated `pip-audit`: **`0` vulnerabilities found, `0` skipped**.
+  - Scanned all **`56` resolved packages for `backend/requirements.txt`** via isolated `pip-audit`: **`0` vulnerabilities found**.
+  - Zero production Python dependency modifications or `pip-audit` additions were needed in `backend/requirements.txt`.
+- **Frontend Production Audit (`npm --prefix frontend audit --omit=dev`):** **`0` vulnerabilities** (`256` total packages audited across dependency tree).
 - **Source Pattern Scan (`backend/app`, `backend/scripts`, `frontend/src`):** Zero occurrences of `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `eval(`, `pickle.`, `yaml.load(`, `verify=False`, `shell=True`, or `localStorage`/`sessionStorage` token storage.
 - **Research Data & Model Integrity (Unmodified):**
   - `data/raw/diabetes_health_indicators.csv` SHA-256: `5449F01A01BED2B3326145B2A5679AD1215651F3BB8D826A9FA4E495C11A5EFF`
@@ -108,7 +112,9 @@ None identified.
 | `ruff format --check backend/app backend/tests backend/scripts backend/alembic/env.py scripts` | **PASS** | `75 files already formatted` |
 | `mypy backend/app` | **PASS** | `Success: no issues found in 50 source files` |
 | `pytest backend/tests -v` | **PASS** *(3 skipped)* | **`121 passed, 0 failed, 3 skipped`** (including `3` new regression tests in `test_security_headers.py`) |
-| `npm --prefix frontend test` | **PASS** | `6 passed` (`App.test.tsx`) |
+| `npm --prefix frontend audit --omit=dev` | **PASS** | **`0` vulnerabilities** (`react-router-dom@7.18.8`) |
+| `pip-audit` *(isolated temp dir, frozen `.venv` + `backend/requirements.txt`)* | **PASS** | **`0` vulnerabilities** (`143` frozen packages / `56` requirement packages) |
+| `npm --prefix frontend test` | **PASS** | **`7` passed** (`App.test.tsx`, including protected route redirect, reset query scrubbing, and nav flow) |
 | `npm --prefix frontend run build` | **PASS** | Clean `tsc -b && vite build` production bundle (`dist/`) |
 | `git diff --check` | **PASS** | Zero whitespace or conflict markers |
 
