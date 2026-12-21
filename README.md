@@ -9,6 +9,17 @@ DiaPrevent is a university capstone research and software engineering project co
 
 ---
 
+## Contents
+
+1. [Purpose, Research Question & Key Results](#1-purpose-research-question--key-results)
+2. [System Architecture, Features & Technology Stack](#2-system-architecture-features--technology-stack)
+3. [Repository Map & Academic Deliverables](#3-repository-map--academic-deliverables)
+4. [Local Installation, Startup & Docker Compose](#4-local-installation-startup--docker-compose)
+5. [Verification & Testing Commands](#5-verification--testing-commands)
+6. [Known Operational & Research Limitations](#6-known-operational--research-limitations)
+
+---
+
 ## 1. Purpose, Research Question & Key Results
 
 ### Why DiaPrevent Was Developed
