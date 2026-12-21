@@ -272,4 +272,95 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
       await expect(page).toHaveURL(/\/auth$/);
     }
   });
+
+  test("persists light/dark/system themes without flash, overflow, or console errors across pages", async ({
+    page,
+  }, testInfo) => {
+    const pageErrors: string[] = [];
+    const consoleErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") {
+        const text = msg.text();
+        // Initial unauthenticated /auth/refresh 401 is expected before login
+        if (!text.includes("401")) {
+          consoleErrors.push(text);
+        }
+      }
+    });
+
+    await page.goto("/auth");
+    await expect(page.getByRole("radio", { name: "System theme" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+
+    await page.getByRole("radio", { name: "Dark theme" }).click();
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+
+    const darkBg = await page.evaluate(
+      () => getComputedStyle(document.querySelector(".dp-canvas")!).backgroundColor
+    );
+    expect(darkBg).toBe("rgb(11, 17, 32)");
+
+    const authOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(authOverflow).toBe(false);
+
+    // Reload and confirm dark class & persisted preference survive immediately
+    await page.reload();
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+    await expect(page.getByRole("radio", { name: "Dark theme" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+
+    // Create user and walk through authenticated views in Dark mode
+    const email = uniqueEmail("theme", testInfo.project.name);
+    await page.getByRole("button", { name: /Create Account/i }).click();
+    await page.getByLabel("Email Address").fill(email);
+    await page.getByLabel(/Password \(12–128 characters\)/i).fill(PASSWORD);
+    const checkboxes = page.getByRole("checkbox");
+    for (let i = 0; i < 3; i += 1) {
+      await checkboxes.nth(i).check();
+    }
+    await page.getByRole("button", { name: /^Create Account$/i }).last().click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+
+    const routesToCheck = [
+      { link: "Dashboard", url: /\/dashboard$/ },
+      { link: "Research Check", url: /\/assessment\/new$/ },
+      { link: "AI Health Coach", url: /\/coach$/ },
+      { link: "Profile & Privacy", url: /\/settings$/ },
+    ];
+    const nav = page.getByRole("navigation", { name: "Primary Navigation" });
+    for (const r of routesToCheck) {
+      await nav.getByRole("link", { name: r.link }).click();
+      await expect(page).toHaveURL(r.url);
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth
+      );
+      expect(overflow, `Dark mode horizontal overflow on ${r.link}`).toBe(false);
+    }
+
+    // Verify Settings Appearance section and Header toggle stay synchronized
+    const settingsGroup = page.getByRole("radiogroup", { name: "Appearance theme" });
+    await settingsGroup.getByRole("radio", { name: /Light/i }).click();
+    await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+    await expect(page.getByRole("radio", { name: "Light theme" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+
+    const lightBg = await page.evaluate(
+      () => getComputedStyle(document.querySelector(".dp-canvas")!).backgroundColor
+    );
+    expect(lightBg).toBe("rgb(248, 250, 252)");
+
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
 });

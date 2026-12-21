@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,7 @@ import { AppRoutes } from "../App";
 import { PathwayBanner } from "../components/PathwayBanner";
 import { ResultCard } from "../components/ResultCard";
 import { AuthProvider } from "../context/AuthContext";
+import { THEME_STORAGE_KEY, ThemeProvider } from "../context/ThemeContext";
 import { AssessmentWizardPage } from "../pages/AssessmentWizardPage";
 import { CoachPage } from "../pages/CoachPage";
 import { DashboardPage } from "../pages/DashboardPage";
@@ -16,6 +17,10 @@ describe("DiaPrevent Frontend MVP", () => {
   beforeEach(() => {
     window.localStorage.clear();
     window.sessionStorage.clear();
+    document.documentElement.classList.remove("dark");
+    delete document.documentElement.dataset.theme;
+    delete document.documentElement.dataset.themePreference;
+    document.documentElement.style.colorScheme = "";
     vi.restoreAllMocks();
   });
 
@@ -729,5 +734,241 @@ describe("DiaPrevent Frontend MVP", () => {
       expect(screen.getByTestId("location-probe")).toHaveTextContent("/settings");
       expect(screen.getByLabelText(/Current Password Confirmation/i)).toBeInTheDocument();
     });
+  });
+});
+
+describe("DiaPrevent Theme System", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    document.documentElement.classList.remove("dark");
+    delete document.documentElement.dataset.theme;
+    delete document.documentElement.dataset.themePreference;
+    document.documentElement.style.colorScheme = "";
+    vi.restoreAllMocks();
+  });
+
+  it("supports Light, Dark, and System theme switching on unauthenticated AuthPage and persists preference", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      return new Response(
+        JSON.stringify({ error: { code: "UNAUTHORIZED", message: "No cookie" } }),
+        { status: 401, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    const user = userEvent.setup();
+    render(
+      <ThemeProvider>
+        <MemoryRouter initialEntries={["/auth"]}>
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        </MemoryRouter>
+      </ThemeProvider>
+    );
+
+    const darkBtn = await screen.findByRole("radio", { name: "Dark theme" });
+    const lightBtn = screen.getByRole("radio", { name: "Light theme" });
+    const systemBtn = screen.getByRole("radio", { name: "System theme" });
+
+    expect(systemBtn).toHaveAttribute("aria-checked", "true");
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+
+    await user.click(darkBtn);
+    expect(darkBtn).toHaveAttribute("aria-checked", "true");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
+
+    await user.click(lightBtn);
+    expect(lightBtn).toHaveAttribute("aria-checked", "true");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
+  });
+
+  it("restores saved Dark theme on reload and syncs header and Settings controls", async () => {
+    window.localStorage.setItem(THEME_STORAGE_KEY, "dark");
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/refresh")) {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: "user-theme",
+              email: "theme@example.edu",
+              is_adult: true,
+              diabetes_care_status: "none",
+              pathway: "adult_assessment",
+            },
+            access_token: "fresh-token",
+            token_type: "bearer",
+            expires_in_sec: 900,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/profile")) {
+        return new Response(
+          JSON.stringify({
+            user_id: "user-theme",
+            email: "theme@example.edu",
+            display_name: "Theme User",
+            is_adult: true,
+            diabetes_care_status: "none",
+            pathway: "adult_assessment",
+            preferred_units: "metric",
+            age_bracket_default: null,
+            sex_default: null,
+            onboarding_complete: true,
+            consents: {
+              privacy_policy: {
+                consent_type: "privacy_policy",
+                policy_version: "2026.1",
+                accepted: true,
+                recorded_at: "2026-12-17T00:00:00Z",
+              },
+            },
+            eligibility: {
+              pathway: "adult_assessment",
+              eligible_for_research_ml: false,
+              eligible_for_ai_coach: false,
+              block_reason_code: "MISSING_RESEARCH_ML_CONSENT",
+              block_message: "Consent needed.",
+              pathway_guidance: "Guidance text",
+            },
+            created_at: "2026-12-17T00:00:00Z",
+            updated_at: "2026-12-17T00:00:00Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/dashboard/summary")) {
+        return new Response(
+          JSON.stringify({
+            pathway: "adult_assessment",
+            diabetes_care_status: "none",
+            is_adult: true,
+            onboarding_complete: true,
+            eligible_for_research_ml: false,
+            eligible_for_ai_coach: false,
+            total_assessments: 0,
+            latest_assessment: null,
+            recent_assessments: [],
+            educational_notices: [],
+            secondary_extensions_enabled: false,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/privacy/consents")) {
+        return new Response(JSON.stringify({ latest: {}, history: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("{}", { status: 200 });
+    });
+
+    const user = userEvent.setup();
+    render(
+      <ThemeProvider>
+        <MemoryRouter initialEntries={["/dashboard"]}>
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        </MemoryRouter>
+      </ThemeProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Welcome, Theme User/i)).toBeInTheDocument();
+      expect(document.documentElement.classList.contains("dark")).toBe(true);
+    });
+
+    await user.click(screen.getByRole("link", { name: /Profile & Privacy/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /Appearance & Theme/i })).toBeInTheDocument();
+    });
+
+    const settingsGroup = screen.getByRole("radiogroup", { name: "Appearance theme" });
+    const headerGroup = screen.getByRole("radiogroup", { name: "Theme mode" });
+    expect(settingsGroup.querySelector('[aria-checked="true"]')).toHaveTextContent(/Dark/i);
+    expect(headerGroup.querySelector('[aria-checked="true"]')).toHaveAttribute("aria-label", "Dark theme");
+
+    const lightCardBtn = Array.from(settingsGroup.querySelectorAll('[role="radio"]')).find((el) =>
+      el.textContent?.includes("Light")
+    ) as HTMLElement;
+    await user.click(lightCardBtn);
+
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
+    expect(headerGroup.querySelector('[aria-checked="true"]')).toHaveAttribute("aria-label", "Light theme");
+  });
+
+  it("reacts to OS prefers-color-scheme changes in System mode and stops reacting after manual override", async () => {
+    let matchesDark = true;
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    const originalMatchMedia = window.matchMedia;
+
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(prefers-color-scheme: dark)" ? matchesDark : false,
+      media: query,
+      onchange: null,
+      addEventListener: (_type: string, cb: (event: MediaQueryListEvent) => void) => {
+        listeners.add(cb);
+      },
+      removeEventListener: (_type: string, cb: (event: MediaQueryListEvent) => void) => {
+        listeners.delete(cb);
+      },
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+        return new Response(
+          JSON.stringify({ error: { code: "UNAUTHORIZED", message: "No cookie" } }),
+          { status: 401, headers: { "Content-Type": "application/json" } }
+        );
+      });
+
+      const user = userEvent.setup();
+      render(
+        <ThemeProvider>
+          <MemoryRouter initialEntries={["/auth"]}>
+            <AuthProvider>
+              <AppRoutes />
+            </AuthProvider>
+          </MemoryRouter>
+        </ThemeProvider>
+      );
+
+      await waitFor(() => {
+        expect(document.documentElement.classList.contains("dark")).toBe(true);
+        expect(document.documentElement.dataset.themePreference).toBe("system");
+      });
+
+      matchesDark = false;
+      act(() => {
+        listeners.forEach((cb) => cb({ matches: false } as MediaQueryListEvent));
+      });
+      expect(document.documentElement.classList.contains("dark")).toBe(false);
+      expect(document.documentElement.dataset.theme).toBe("light");
+
+      await user.click(screen.getByRole("radio", { name: "Dark theme" }));
+      expect(document.documentElement.classList.contains("dark")).toBe(true);
+
+      matchesDark = false;
+      act(() => {
+        listeners.forEach((cb) => cb({ matches: false } as MediaQueryListEvent));
+      });
+      expect(document.documentElement.classList.contains("dark")).toBe(true);
+      expect(document.documentElement.dataset.theme).toBe("dark");
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 });

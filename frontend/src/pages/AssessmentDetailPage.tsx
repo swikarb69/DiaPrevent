@@ -83,7 +83,10 @@ export function AssessmentDetailPage() {
   if (error) {
     return (
       <div className="space-y-4">
-        <Link to="/dashboard" className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline">
+        <Link
+          to="/dashboard"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300"
+        >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to Dashboard
         </Link>
         <StateNotice tone="error" onRetry={loadDetail}>
@@ -101,14 +104,14 @@ export function AssessmentDetailPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <Link
           to="/dashboard"
-          className="inline-flex min-h-[38px] items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline"
+          className="inline-flex min-h-[38px] items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to Dashboard
         </Link>
         <Link
           to="/coach"
           state={{ assessmentId }}
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+          className="dp-btn-contrast inline-flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold"
         >
           <MessageSquareHeart className="h-4 w-4" aria-hidden="true" />
           Discuss Educational Next Steps with AI Coach
@@ -119,8 +122,10 @@ export function AssessmentDetailPage() {
 
       {detail && (
         <section className="dp-card p-6">
-          <h3 className="text-base font-semibold text-slate-900">Saved Survey Input Snapshot</h3>
-          <p className="mt-1 text-xs leading-relaxed text-slate-600">
+          <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            Saved Survey Input Snapshot
+          </h3>
+          <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
             Submitted {new Date(detail.created_at).toLocaleString()}
             {detail.height_cm && detail.weight_kg
               ? ` • Recorded Height/Weight: ${detail.height_cm} cm / ${detail.weight_kg} kg (BMI ${detail.bmi_used})`
@@ -129,9 +134,9 @@ export function AssessmentDetailPage() {
           </p>
           <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4 md:grid-cols-6">
             {Object.entries(detail.inputs).map(([key, val]) => (
-              <div key={key} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
-                <div className="text-[11px] font-medium text-slate-500">{key}</div>
-                <div className="tabular-nums text-sm font-semibold text-slate-900">
+              <div key={key} className="dp-surface-subtle rounded-lg border px-3 py-2">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{key}</div>
+                <div className="tabular-nums text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {formatInputValue(key, val)}
                 </div>
               </div>

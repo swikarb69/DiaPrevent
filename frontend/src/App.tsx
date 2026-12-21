@@ -2,6 +2,7 @@ import React from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { ThemeProvider } from "./context/ThemeContext";
 import { AssessmentDetailPage } from "./pages/AssessmentDetailPage";
 import { AssessmentWizardPage } from "./pages/AssessmentWizardPage";
 import { AuthPage } from "./pages/AuthPage";
@@ -13,7 +14,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, initializing } = useAuth();
   if (initializing) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-slate-600">
+      <div className="dp-canvas flex min-h-screen items-center justify-center text-sm text-slate-600 dark:text-slate-300">
         Restoring secure session...
       </div>
     );
@@ -28,7 +29,7 @@ function PublicAuthRoute() {
   const { user, initializing } = useAuth();
   if (initializing) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-slate-600">
+      <div className="dp-canvas flex min-h-screen items-center justify-center text-sm text-slate-600 dark:text-slate-300">
         Loading DiaPrevent...
       </div>
     );
@@ -90,10 +91,12 @@ export function AppRoutes() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <AppRoutes />
-      </AuthProvider>
-    </BrowserRouter>
+    <ThemeProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </BrowserRouter>
+    </ThemeProvider>
   );
 }

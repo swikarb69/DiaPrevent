@@ -291,7 +291,7 @@ export function AssessmentWizardPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        icon={<ClipboardList className="h-6 w-6 text-brand-600" aria-hidden="true" />}
+        icon={<ClipboardList className="h-6 w-6 text-brand-600 dark:text-brand-400" aria-hidden="true" />}
         title="21-Item Adult BRFSS Research Assessment"
         subtitle="Submits all 21 structured survey variables to the SHA-256-verified Phase 3 XGBoost Primary C model and returns a qualified operating-point band."
       />
@@ -301,11 +301,11 @@ export function AssessmentWizardPage() {
       {eligibility &&
         eligibility.pathway === "adult_assessment" &&
         !eligibility.eligible_for_research_ml && (
-          <div className="rounded-2xl border border-amber-300 bg-white p-5 shadow-sm">
-            <h2 className="text-base font-semibold text-slate-900">
+          <div className="dp-card rounded-2xl border-amber-300 p-5 dark:border-amber-700/70">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               Research ML Consent Required
             </h2>
-            <p className="mt-1 text-sm text-slate-600">
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
               Before submitting inputs to the experimental XGBoost Primary C model, please confirm that you understand the dataset combines self-reported prediabetes and diabetes among U.S. adults and does not provide clinical diagnosis or future-onset prediction.
             </p>
             <button
@@ -328,36 +328,47 @@ export function AssessmentWizardPage() {
 
       {eligibility?.eligible_for_research_ml && schema && (
         <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs">
+          <div className="dp-card flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-slate-700">Survey Sections:</span>
-              <a href="#domain-L" className="rounded-md bg-slate-100 px-2.5 py-1 font-medium text-slate-800 hover:bg-brand-50 hover:text-brand-800">
+              <span className="font-semibold text-slate-700 dark:text-slate-200">Survey Sections:</span>
+              <a
+                href="#domain-L"
+                className="rounded-md bg-slate-100 px-2.5 py-1 font-medium text-slate-800 hover:bg-brand-50 hover:text-brand-800 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-brand-950/60 dark:hover:text-brand-200"
+              >
                 Lifestyle (L)
               </a>
-              <a href="#domain-H" className="rounded-md bg-slate-100 px-2.5 py-1 font-medium text-slate-800 hover:bg-brand-50 hover:text-brand-800">
+              <a
+                href="#domain-H"
+                className="rounded-md bg-slate-100 px-2.5 py-1 font-medium text-slate-800 hover:bg-brand-50 hover:text-brand-800 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-brand-950/60 dark:hover:text-brand-200"
+              >
                 Health &amp; BMI (H)
               </a>
-              <a href="#domain-D" className="rounded-md bg-slate-100 px-2.5 py-1 font-medium text-slate-800 hover:bg-brand-50 hover:text-brand-800">
+              <a
+                href="#domain-D"
+                className="rounded-md bg-slate-100 px-2.5 py-1 font-medium text-slate-800 hover:bg-brand-50 hover:text-brand-800 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-brand-950/60 dark:hover:text-brand-200"
+              >
                 Demographics (D)
               </a>
             </div>
-            <span className="text-slate-600">
-              All {schema.num_features} items required (<span className="font-semibold text-rose-700">*</span>). Pre-filled baseline defaults reflect your saved profile where set; review each answer before submitting.
+            <span className="text-slate-600 dark:text-slate-300">
+              All {schema.num_features} items required (<span className="font-semibold text-rose-700 dark:text-rose-400">*</span>). Pre-filled baseline defaults reflect your saved profile where set; review each answer before submitting.
             </span>
           </div>
 
           <div className="dp-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <Calculator className="h-4 w-4 text-brand-600" aria-hidden="true" />
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <Calculator className="h-4 w-4 text-brand-600 dark:text-brand-400" aria-hidden="true" />
                 Optional Height &amp; Weight &rarr; Integer BMI Helper
               </h2>
-              <div className="inline-flex rounded-lg border border-slate-200 p-0.5 text-xs">
+              <div className="inline-flex rounded-lg border border-slate-200 p-0.5 text-xs dark:border-slate-700">
                 <button
                   type="button"
                   onClick={() => setUnitSystem("metric")}
                   className={`rounded-md px-2.5 py-1 font-medium ${
-                    unitSystem === "metric" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100"
+                    unitSystem === "metric"
+                      ? "bg-brand-600 text-white dark:bg-brand-500 dark:text-slate-950"
+                      : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                   }`}
                 >
                   Metric (cm / kg)
@@ -366,7 +377,9 @@ export function AssessmentWizardPage() {
                   type="button"
                   onClick={() => setUnitSystem("imperial")}
                   className={`rounded-md px-2.5 py-1 font-medium ${
-                    unitSystem === "imperial" ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100"
+                    unitSystem === "imperial"
+                      ? "bg-brand-600 text-white dark:bg-brand-500 dark:text-slate-950"
+                      : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                   }`}
                 >
                   Imperial (ft/in / lbs)
@@ -377,7 +390,7 @@ export function AssessmentWizardPage() {
               {unitSystem === "metric" ? (
                 <>
                   <div>
-                    <label htmlFor="bmi-height-cm" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="bmi-height-cm" className="block text-xs font-medium text-slate-700 dark:text-slate-200">
                       Height (cm)
                     </label>
                     <input
@@ -390,7 +403,7 @@ export function AssessmentWizardPage() {
                     />
                   </div>
                   <div>
-                    <label htmlFor="bmi-weight-kg" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="bmi-weight-kg" className="block text-xs font-medium text-slate-700 dark:text-slate-200">
                       Weight (kg)
                     </label>
                     <input
@@ -406,7 +419,7 @@ export function AssessmentWizardPage() {
               ) : (
                 <>
                   <div>
-                    <label htmlFor="bmi-height-ft" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="bmi-height-ft" className="block text-xs font-medium text-slate-700 dark:text-slate-200">
                       Height (ft)
                     </label>
                     <input
@@ -421,7 +434,7 @@ export function AssessmentWizardPage() {
                     />
                   </div>
                   <div>
-                    <label htmlFor="bmi-height-in" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="bmi-height-in" className="block text-xs font-medium text-slate-700 dark:text-slate-200">
                       Height (in)
                     </label>
                     <input
@@ -436,7 +449,7 @@ export function AssessmentWizardPage() {
                     />
                   </div>
                   <div>
-                    <label htmlFor="bmi-weight-lbs" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="bmi-weight-lbs" className="block text-xs font-medium text-slate-700 dark:text-slate-200">
                       Weight (lbs)
                     </label>
                     <input
@@ -453,13 +466,13 @@ export function AssessmentWizardPage() {
               <button
                 type="button"
                 onClick={applyBmiFromHeightWeight}
-                className="min-h-[38px] rounded-lg border border-brand-600 px-3 py-1.5 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+                className="min-h-[38px] rounded-lg border border-brand-600 px-3 py-1.5 text-sm font-semibold text-brand-700 hover:bg-brand-50 dark:border-brand-400 dark:text-brand-300 dark:hover:bg-brand-950/50"
               >
                 Compute Rounded BMI ({values.BMI})
               </button>
             </div>
             {bmiNotice && (
-              <p role="status" aria-live="polite" className="mt-2 text-xs font-medium text-brand-700">
+              <p role="status" aria-live="polite" className="mt-2 text-xs font-medium text-brand-700 dark:text-brand-300">
                 {bmiNotice}
               </p>
             )}
@@ -474,12 +487,12 @@ export function AssessmentWizardPage() {
                 key={domain}
                 className="dp-card scroll-mt-28 p-6"
               >
-                <div className="mb-4 border-b border-slate-100 pb-3">
-                  <h2 className="text-base font-semibold text-slate-900">
+                <div className="mb-4 border-b border-slate-100 pb-3 dark:border-slate-800">
+                  <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                     {DOMAIN_META[domain].title}
                   </h2>
-                  <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-600">
-                    <Info className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                  <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                    <Info className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" aria-hidden="true" />
                     {DOMAIN_META[domain].rationale}
                   </p>
                 </div>
@@ -488,11 +501,11 @@ export function AssessmentWizardPage() {
                     const fieldErr = fieldErrors[field.name];
                     return (
                       <div key={field.name} className="space-y-1.5">
-                        <label htmlFor={`field-${field.name}`} className="block text-sm font-medium text-slate-800">
+                        <label htmlFor={`field-${field.name}`} className="block text-sm font-medium text-slate-800 dark:text-slate-100">
                           {field.order}. {field.label} (<code>{field.name}</code>){" "}
-                          <span className="text-rose-700" aria-hidden="true">*</span>
+                          <span className="text-rose-700 dark:text-rose-400" aria-hidden="true">*</span>
                         </label>
-                        <p id={`desc-${field.name}`} className="text-xs leading-relaxed text-slate-600">
+                        <p id={`desc-${field.name}`} className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                           {field.description}
                         </p>
 
@@ -529,11 +542,13 @@ export function AssessmentWizardPage() {
                               value={numericDrafts[field.name] ?? String(values[field.name] ?? "")}
                               onChange={(e) => handleNumericDraftChange(field, e.target.value)}
                               className={`dp-input py-2 tabular-nums ${
-                                fieldErr ? "border-rose-400 focus:border-rose-600 focus:ring-rose-500/20" : ""
+                                fieldErr
+                                  ? "border-rose-400 focus:border-rose-600 focus:ring-rose-500/20 dark:border-rose-500 dark:focus:border-rose-400"
+                                  : ""
                               }`}
                             />
                             {fieldErr && (
-                              <p role="alert" className="mt-1 text-xs font-medium text-rose-700">
+                              <p role="alert" className="mt-1 text-xs font-medium text-rose-700 dark:text-rose-300">
                                 {fieldErr}
                               </p>
                             )}
@@ -548,7 +563,7 @@ export function AssessmentWizardPage() {
           })}
 
           <div className="dp-card flex flex-wrap items-center justify-between gap-4 p-5">
-            <label className="flex items-center gap-2.5 text-sm text-slate-700">
+            <label className="flex items-center gap-2.5 text-sm text-slate-700 dark:text-slate-200">
               <input
                 type="checkbox"
                 checked={includeShap}

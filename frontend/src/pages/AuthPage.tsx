@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Eye, EyeOff, KeyRound, Lock, ShieldCheck } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { StateNotice } from "../components/ui";
+import { ThemeToggle } from "../components/ThemeToggle";
 import { useAuth } from "../context/AuthContext";
 import type { CareStatus, ConsentType } from "../types/api";
 import { formatApiErrorMessage } from "../utils/labels";
@@ -175,26 +176,29 @@ export function AuthPage() {
   };
 
   return (
-    <div className="min-h-screen border-t-4 border-brand-600 bg-slate-50 px-4 py-8 sm:py-12">
+    <div className="dp-canvas min-h-screen border-t-4 border-brand-600 px-4 py-6 dark:border-brand-400 sm:py-10">
+      <div className="mx-auto mb-6 flex max-w-5xl items-center justify-end">
+        <ThemeToggle variant="compact" />
+      </div>
       <div className="mx-auto grid max-w-5xl gap-8 lg:grid-cols-12 lg:items-start">
         <section className="space-y-6 lg:col-span-5 lg:pt-3">
-          <div className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-white px-3 py-1 text-xs font-semibold text-brand-800 shadow-sm">
-            <ShieldCheck className="h-4 w-4 text-brand-600" aria-hidden="true" />
+          <div className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-white px-3 py-1 text-xs font-semibold text-brand-800 shadow-sm dark:border-brand-800/80 dark:bg-slate-900 dark:text-brand-200">
+            <ShieldCheck className="h-4 w-4 text-brand-600 dark:text-brand-400" aria-hidden="true" />
             University Research &amp; Health Literacy Platform
           </div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+          <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-4xl">
             DiaPrevent
           </h1>
-          <p className="text-base leading-relaxed text-slate-600">
+          <p className="text-base leading-relaxed text-slate-600 dark:text-slate-300">
             Explore how cross-sectional lifestyle, health-status, and demographic indicators relate to diabetes-related status in U.S. adult BRFSS survey data, supported by transparent SHAP explanations and citation-grounded educational coaching.
           </p>
 
-          <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/90 p-4 text-sm text-amber-950">
+          <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/90 p-4 text-sm text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-100">
             <div className="flex items-center gap-2 font-semibold">
-              <AlertTriangle className="h-4 w-4 text-amber-700" aria-hidden="true" />
+              <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-300" aria-hidden="true" />
               Important Scientific Boundaries
             </div>
-            <ul className="list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-amber-900">
+            <ul className="list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
               <li>Adult-only (18+) cross-sectional survey research model — never validated for youth under 18.</li>
               <li>Positive training labels combine self-reported prediabetes and diabetes (13.93% prevalence).</li>
               <li>Never outputs clinical diagnoses, personal risk percentages, or future-onset forecasts.</li>
@@ -206,7 +210,7 @@ export function AuthPage() {
         <section className="dp-card p-6 sm:p-8 lg:col-span-7">
           <div
             aria-label="Authentication Mode"
-            className="mb-6 flex flex-wrap gap-2 border-b border-slate-200 pb-3"
+            className="mb-6 flex flex-wrap gap-2 border-b border-slate-200 pb-3 dark:border-slate-700"
           >
             {(
               [
@@ -226,8 +230,8 @@ export function AuthPage() {
                 }}
                 className={`min-h-[40px] rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
                   mode === key
-                    ? "bg-brand-600 text-white"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    ? "bg-brand-600 text-white dark:bg-brand-500 dark:text-slate-950"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
                 }`}
               >
                 {label}
@@ -245,9 +249,9 @@ export function AuthPage() {
             <div
               role="status"
               aria-live="polite"
-              className="mb-4 flex items-start gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900"
+              className="mb-4 flex items-start gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900 dark:border-brand-800/70 dark:bg-brand-950/50 dark:text-brand-100"
             >
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" aria-hidden="true" />
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand-700 dark:text-brand-300" aria-hidden="true" />
               <span>{resetNotice}</span>
             </div>
           )}
@@ -255,8 +259,8 @@ export function AuthPage() {
           {mode === "login" && (
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
-                <label htmlFor="login-email" className="block text-sm font-medium text-slate-700">
-                  Email Address <span className="text-rose-700" aria-hidden="true">*</span>
+                <label htmlFor="login-email" className="block text-sm font-medium text-slate-700 dark:text-slate-200">
+                  Email Address <span className="text-rose-700 dark:text-rose-400" aria-hidden="true">*</span>
                 </label>
                 <input
                   id="login-email"
@@ -272,8 +276,8 @@ export function AuthPage() {
               </div>
 
               <div>
-                <label htmlFor="login-password" className="block text-sm font-medium text-slate-700">
-                  Password <span className="text-rose-700" aria-hidden="true">*</span>
+                <label htmlFor="login-password" className="block text-sm font-medium text-slate-700 dark:text-slate-200">
+                  Password <span className="text-rose-700 dark:text-rose-400" aria-hidden="true">*</span>
                 </label>
                 <div className="relative mt-1">
                   <input
@@ -290,7 +294,7 @@ export function AuthPage() {
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? "Hide entered characters" : "Reveal entered characters"}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -308,8 +312,8 @@ export function AuthPage() {
             <form onSubmit={handleRegister} className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="reg-email" className="block text-sm font-medium text-slate-700">
-                    Email Address <span className="text-rose-700" aria-hidden="true">*</span>
+                  <label htmlFor="reg-email" className="block text-sm font-medium text-slate-700 dark:text-slate-200">
+                    Email Address <span className="text-rose-700 dark:text-rose-400" aria-hidden="true">*</span>
                   </label>
                   <input
                     id="reg-email"
@@ -323,7 +327,7 @@ export function AuthPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="reg-name" className="block text-sm font-medium text-slate-700">
+                  <label htmlFor="reg-name" className="block text-sm font-medium text-slate-700 dark:text-slate-200">
                     Display Name (Optional)
                   </label>
                   <input
@@ -341,10 +345,10 @@ export function AuthPage() {
 
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="reg-password" className="block text-sm font-medium text-slate-700">
-                    Password (12–128 characters) <span className="text-rose-700" aria-hidden="true">*</span>
+                  <label htmlFor="reg-password" className="block text-sm font-medium text-slate-700 dark:text-slate-200">
+                    Password (12–128 characters) <span className="text-rose-700 dark:text-rose-400" aria-hidden="true">*</span>
                   </label>
-                  <span className="tabular-nums text-xs text-slate-500">
+                  <span className="tabular-nums text-xs text-slate-500 dark:text-slate-400">
                     {password.length} / 12+ chars
                   </span>
                 </div>
@@ -364,19 +368,19 @@ export function AuthPage() {
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? "Hide entered characters" : "Reveal entered characters"}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
               </div>
 
-              <fieldset className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                <legend className="px-1 text-sm font-semibold text-slate-800">
+              <fieldset className="dp-surface-subtle space-y-2 rounded-xl border p-3.5">
+                <legend className="px-1 text-sm font-semibold text-slate-800 dark:text-slate-100">
                   Age Cohort Attestation
                 </legend>
                 <div className="flex flex-col gap-2 sm:flex-row sm:gap-4">
-                  <label className="flex min-h-[36px] items-center gap-2 text-sm text-slate-700">
+                  <label className="flex min-h-[36px] items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
                     <input
                       type="radio"
                       name="age-cohort"
@@ -385,7 +389,7 @@ export function AuthPage() {
                     />
                     I am 18 years or older
                   </label>
-                  <label className="flex min-h-[36px] items-center gap-2 text-sm text-slate-700">
+                  <label className="flex min-h-[36px] items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
                     <input
                       type="radio"
                       name="age-cohort"
@@ -398,7 +402,7 @@ export function AuthPage() {
               </fieldset>
 
               <div>
-                <label htmlFor="reg-care-status" className="block text-sm font-medium text-slate-700">
+                <label htmlFor="reg-care-status" className="block text-sm font-medium text-slate-700 dark:text-slate-200">
                   Current Diabetes Care Status
                 </label>
                 <select
@@ -413,13 +417,13 @@ export function AuthPage() {
                     </option>
                   ))}
                 </select>
-                <p className="mt-1.5 text-xs text-slate-600">
+                <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400">
                   {CARE_STATUS_OPTIONS.find((o) => o.value === careStatus)?.hint}
                 </p>
               </div>
 
-              <div className="space-y-2.5 rounded-xl border border-slate-200 p-3.5 text-sm">
-                <p className="font-semibold text-slate-800">Explicit Consents</p>
+              <div className="space-y-2.5 rounded-xl border border-slate-200 p-3.5 text-sm dark:border-slate-700 dark:text-slate-200">
+                <p className="font-semibold text-slate-800 dark:text-slate-100">Explicit Consents</p>
                 <label className="flex items-start gap-2.5">
                   <input
                     type="checkbox"
@@ -464,10 +468,12 @@ export function AuthPage() {
           {mode === "reset" && (
             <div className="space-y-6">
               <form onSubmit={handleResetRequest} className="space-y-3">
-                <h2 className="text-sm font-semibold text-slate-800">1. Request Password Reset Token</h2>
+                <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  1. Request Password Reset Token
+                </h2>
                 <div>
-                  <label htmlFor="reset-email" className="block text-sm font-medium text-slate-700">
-                    Account Email <span className="text-rose-700" aria-hidden="true">*</span>
+                  <label htmlFor="reset-email" className="block text-sm font-medium text-slate-700 dark:text-slate-200">
+                    Account Email <span className="text-rose-700 dark:text-rose-400" aria-hidden="true">*</span>
                   </label>
                   <input
                     id="reset-email"
@@ -483,18 +489,20 @@ export function AuthPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
+                  className="dp-btn-contrast inline-flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50"
                 >
                   <KeyRound className="h-4 w-4" aria-hidden="true" />
                   {submitting ? "Sending request..." : "Send Reset Request"}
                 </button>
               </form>
 
-              <form onSubmit={handleResetConfirm} className="space-y-3 border-t border-slate-200 pt-5">
-                <h2 className="text-sm font-semibold text-slate-800">2. Confirm Reset Token</h2>
+              <form onSubmit={handleResetConfirm} className="space-y-3 border-t border-slate-200 pt-5 dark:border-slate-700">
+                <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  2. Confirm Reset Token
+                </h2>
                 <div>
-                  <label htmlFor="reset-token" className="block text-sm font-medium text-slate-700">
-                    Single-Use Reset Token <span className="text-rose-700" aria-hidden="true">*</span>
+                  <label htmlFor="reset-token" className="block text-sm font-medium text-slate-700 dark:text-slate-200">
+                    Single-Use Reset Token <span className="text-rose-700 dark:text-rose-400" aria-hidden="true">*</span>
                   </label>
                   <input
                     id="reset-token"
@@ -507,8 +515,8 @@ export function AuthPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="reset-new-password" className="block text-sm font-medium text-slate-700">
-                    New Password (12–128 characters) <span className="text-rose-700" aria-hidden="true">*</span>
+                  <label htmlFor="reset-new-password" className="block text-sm font-medium text-slate-700 dark:text-slate-200">
+                    New Password (12–128 characters) <span className="text-rose-700 dark:text-rose-400" aria-hidden="true">*</span>
                   </label>
                   <div className="relative mt-1">
                     <input
@@ -527,7 +535,7 @@ export function AuthPage() {
                       type="button"
                       onClick={() => setShowNewPassword((prev) => !prev)}
                       aria-label={showNewPassword ? "Hide entered characters" : "Reveal entered characters"}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                     >
                       {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -540,7 +548,7 @@ export function AuthPage() {
                   <button
                     type="button"
                     onClick={() => setMode("login")}
-                    className="text-sm font-semibold text-brand-700 hover:underline"
+                    className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300"
                   >
                     Back to Sign In
                   </button>
