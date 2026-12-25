@@ -152,13 +152,14 @@ class ShapExplanationOut(BaseModel):
 
 
 class AssessmentResultOut(BaseModel):
-    """Qualified categorical experimental output (explicitly omits raw `predicted_probability`)."""
+    """Qualified experimental output including exact persisted `research_model_output` (`0–1` scale)."""
 
     model_family: str
     config_id: str
     experiment_id: str
     protocol_version: str
     artifact_sha256: str
+    research_model_output: float = Field(ge=0.0, le=1.0)
     result_tier: ResultTierLiteral
     result_tier_label: str
     meets_screening_operating_point: bool

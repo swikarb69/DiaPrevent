@@ -194,12 +194,15 @@ def test_coach_grounded_reply_citations_pii_minimization_and_emergency_short_cir
         assert len(msg["citations"]) >= 1
         assert "Educational information only" in msg["disclaimer"]
 
-        # Verify PII was scrubbed from outbound LLM prompt
+        # Verify PII and raw/research numeric output were scrubbed from outbound LLM prompt
         assert len(stub.calls) == 1
         sent_user_prompt = stub.calls[0][1]
         assert "safe.coach@example.edu" not in sent_user_prompt
         assert "SensitiveDisplayName" not in sent_user_prompt
         assert "predicted_probability" not in sent_user_prompt
+        assert "research_model_output" not in sent_user_prompt
+        if app.state.ml_service.readiness_state == "available":
+            assert str(assess.json()["result"]["research_model_output"]) not in sent_user_prompt
 
         # 3. Emergency short-circuit MUST NOT call LLM even when configured
         pre_calls = len(stub.calls)

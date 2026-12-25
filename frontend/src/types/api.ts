@@ -133,6 +133,7 @@ export interface AssessmentResult {
   experiment_id: string;
   protocol_version: string;
   artifact_sha256: string;
+  research_model_output: number;
   result_tier: ResultTier;
   result_tier_label: string;
   meets_screening_operating_point: boolean;

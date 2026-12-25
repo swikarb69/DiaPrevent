@@ -60,7 +60,7 @@
 
 ## 5. Mandatory Medical Safety Boundaries (`U3`, `U5`)
 
-- **No Personal Risk %, Clinical Diagnosis, or Future-Onset Claims:** Assessment results are presented as a qualified categorical experimental model result tied to Phase 3 research operating points—never as a personal diabetes-risk percentage, clinical risk score, `"survey similarity"` metric, diagnosis, or longitudinal prediction.
+- **Transparent Research Scale Output Without Clinical or Future-Onset Claims (`U3`):** Assessment create/detail responses expose `research_model_output` (`0–1` estimated probability of the combined self-reported diabetes/prediabetes dataset label, kept strictly off unrelated endpoints such as Dashboard summary, Privacy export, and Coach LLM prompts) alongside the qualified categorical operating-point tier—never framed as a percentage chance of developing diabetes, clinical risk score, `"survey similarity"` metric, diagnosis, or longitudinal prediction.
 - **Explicit Combined-Class & Non-Reassurance Framing:** Every output explains that `Diabetes_binary = 1` combines prediabetes and diabetes, cannot distinguish Type 1 diabetes, and warns clearly that a result below research operating points does **not** rule out diabetes/prediabetes or replace laboratory tests (HbA1c / FPG).
 - **Extraction Confirmation Firewall (`U5`):** In Secondary milestone `S1`, machine-extracted report candidates (even once real OCR is added post-capstone) reside solely in `extracted_report_values` until explicit user review and confirmation into `health_measurements`.
 

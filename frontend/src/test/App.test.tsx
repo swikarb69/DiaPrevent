@@ -187,6 +187,7 @@ describe("DiaPrevent Frontend MVP", () => {
       experiment_id: "C",
       protocol_version: "phase3_v1",
       artifact_sha256: "6C96570E42E0E7FF3B674BA104BC5288BF414C7C8215E4ECA4B7863A476EAAEF",
+      research_model_output: 0.1845,
       result_tier: "research_screening_band",
       result_tier_label: "Meets Research Screening Operating Point",
       meets_screening_operating_point: true,
@@ -983,6 +984,7 @@ function buildSampleResult(overrides: Partial<AssessmentResult> = {}): Assessmen
     experiment_id: "C",
     protocol_version: "phase3_v1",
     artifact_sha256: "6C96570E42E0E7FF3B674BA104BC5288BF414C7C8215E4ECA4B7863A476EAAEF",
+    research_model_output: 0.081212345678,
     result_tier: "below_research_operating_points",
     result_tier_label: "Below Research Screening Operating Point",
     meets_screening_operating_point: false,
@@ -1058,7 +1060,7 @@ describe("DiaPrevent Assessment Result Interpretation", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders all three threshold categories accurately with exact boundary semantics and U3 safety", () => {
+  it("renders all three threshold categories accurately with exact numerical precision, boundary semantics, and U3 safety", () => {
     const { rerender, container } = render(<ResultCard result={buildSampleResult()} />);
 
     expect(
@@ -1067,19 +1069,24 @@ describe("DiaPrevent Assessment Result Interpretation", () => {
     expect(
       screen.getByText(/output below both predefined research decision thresholds/i)
     ).toBeInTheDocument();
-    expect(screen.getByText(/Model Numerical Output Policy \(Safety Rule U3\)/i)).toBeInTheDocument();
+    expect(screen.getByTestId("research-model-output-primary")).toHaveTextContent("0.0812");
+    expect(screen.getByTestId("research-model-output-exact")).toHaveTextContent("0.081212345678");
     expect(
-      screen.getByText(/it is not your personal probability of having diabetes/i)
+      screen.getByText(
+        "This is the model's estimated probability of the combined self-reported diabetes/prediabetes classification label in its research dataset. It is not a clinical diagnosis, a validated personal risk estimate, or a prediction of future diabetes."
+      )
     ).toBeInTheDocument();
     expect(screen.getByText(/Not Crossed \(Below Screening Band\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Not Crossed \(Below F1 Band\)/i)).toBeInTheDocument();
     expect(container.textContent).not.toContain("predicted_probability");
+    expect(container.textContent).not.toMatch(/percentage chance of developing diabetes/i);
     expect(container.textContent).not.toMatch(/You have diabetes|You are diabetic|diabetes-free/i);
 
-    // Boundary Case B: screening crossed (>= 0.16), F1 below (< 0.23)
+    // Exact Screening Boundary: output === 0.16 -> crossed screening, below F1
     rerender(
       <ResultCard
         result={buildSampleResult({
+          research_model_output: 0.16,
           result_tier: "research_screening_band",
           result_tier_label: "Meets Research Screening Operating Point",
           meets_screening_operating_point: true,
@@ -1087,16 +1094,19 @@ describe("DiaPrevent Assessment Result Interpretation", () => {
         })}
       />
     );
+    expect(screen.getByTestId("research-model-output-primary")).toHaveTextContent("0.1600");
+    expect(screen.getByTestId("research-model-output-exact")).toHaveTextContent("0.16");
     expect(
       screen.getByText("Your model output crossed the screening research threshold.")
     ).toBeInTheDocument();
     expect(screen.getByText(/Crossed \(Meets \/ Exceeds Screening Band\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Not Crossed \(Below F1 Band\)/i)).toBeInTheDocument();
 
-    // Boundary Case C: both crossed (>= 0.23)
+    // Exact F1 Boundary: output === 0.23 -> crossed both thresholds
     rerender(
       <ResultCard
         result={buildSampleResult({
+          research_model_output: 0.23,
           result_tier: "research_balanced_band",
           result_tier_label: "Meets Research Screening & Balanced Operating Points",
           meets_screening_operating_point: true,
@@ -1104,6 +1114,8 @@ describe("DiaPrevent Assessment Result Interpretation", () => {
         })}
       />
     );
+    expect(screen.getByTestId("research-model-output-primary")).toHaveTextContent("0.2300");
+    expect(screen.getByTestId("research-model-output-exact")).toHaveTextContent("0.23");
     expect(screen.getByText("Your model output is above both research thresholds.")).toBeInTheDocument();
     expect(screen.getByText(/Crossed \(Meets \/ Exceeds Screening Band\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Crossed \(Meets \/ Exceeds F1 Band\)/i)).toBeInTheDocument();
@@ -1297,7 +1309,7 @@ describe("DiaPrevent Assessment Result Interpretation", () => {
     });
 
     expect(document.documentElement.classList.contains("dark")).toBe(true);
-    expect(screen.getByRole("heading", { name: /Model Output & Research Threshold Comparison/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Actual Model Output and Research Threshold Comparison/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /What Influenced Your Result\?/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /Your Submitted Health Information/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /What Should You Do Next\?/i })).toBeInTheDocument();

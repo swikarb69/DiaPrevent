@@ -15,6 +15,7 @@ from app.main import create_app
 from app.services.ml_service import (
     EXPECTED_MODEL_JOBLIB_SHA256,
     MLInferenceService,
+    classify_operating_points,
 )
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -175,8 +176,11 @@ def test_assessment_end_to_end_qualified_output_history_isolation_and_no_probabi
         assessment_id = created["assessment_id"]
         result = created["result"]
 
-        # Verify U3 compliance: never expose predicted_probability in response
+        # Verify U3 transparency: expose exact persisted numerical output under research_model_output
+        # while never leaking raw `predicted_probability` identifier
         assert "predicted_probability" not in json.dumps(created)
+        assert isinstance(result["research_model_output"], float)
+        assert 0.0 <= result["research_model_output"] <= 1.0
         assert result["model_family"] == "xgboost"
         assert result["config_id"] == "xgb_d5_lr0.05_unweighted"
         assert result["experiment_id"] == "C"
@@ -195,37 +199,59 @@ def test_assessment_end_to_end_qualified_output_history_isolation_and_no_probabi
             assert result["shap_explanation"] is not None
             assert result["shap_explanation"]["output_scale"] == "log_odds_raw"
 
-        # Verify owner history & detail
+        # Verify owner history & detail consistency
         hist = client.get("/api/v1/assessments", headers=headers_a)
         assert hist.status_code == 200
         assert hist.json()["total"] == 1
         assert hist.json()["items"][0]["assessment_id"] == assessment_id
+        assert "research_model_output" not in json.dumps(hist.json())
+        assert "predicted_probability" not in json.dumps(hist.json())
 
         detail_a = client.get(f"/api/v1/assessments/{assessment_id}", headers=headers_a)
         assert detail_a.status_code == 200
         assert detail_a.json()["inputs"]["BMI"] == 28
+        assert detail_a.json()["result"]["research_model_output"] == result["research_model_output"]
         assert "predicted_probability" not in json.dumps(detail_a.json())
 
-        # Cross-user BOLA/IDOR test: user B gets 404 NOT_FOUND and empty list
+        # Unauthenticated & cross-user BOLA/IDOR checks never leak numerical output
+        unauth_detail = client.get(f"/api/v1/assessments/{assessment_id}")
+        assert unauth_detail.status_code == 401
+        assert "research_model_output" not in unauth_detail.text
+
         hist_b = client.get("/api/v1/assessments", headers=headers_b)
         assert hist_b.status_code == 200
         assert hist_b.json()["total"] == 0
         detail_b = client.get(f"/api/v1/assessments/{assessment_id}", headers=headers_b)
         assert detail_b.status_code == 404
         assert detail_b.json()["error"]["code"] == "NOT_FOUND"
+        assert "research_model_output" not in detail_b.text
 
-        # Dashboard summary now reflects saved run
+        # Dashboard summary, profile, privacy export & Coach prompt never expose research_model_output
         dash = client.get("/api/v1/dashboard/summary", headers=headers_a)
         assert dash.status_code == 200
         assert dash.json()["total_assessments"] == 1
         assert dash.json()["latest_assessment"]["assessment_id"] == assessment_id
+        assert "research_model_output" not in json.dumps(dash.json())
+        assert "predicted_probability" not in json.dumps(dash.json())
 
-    # Verify raw predicted_probability WAS persisted internally in database
+        prof = client.get("/api/v1/profile", headers=headers_a)
+        assert prof.status_code == 200
+        assert "research_model_output" not in prof.text
+        assert "predicted_probability" not in prof.text
+
+        export_resp = client.get("/api/v1/privacy/export", headers=headers_a)
+        assert export_resp.status_code == 200
+        assert "research_model_output" not in export_resp.text
+        assert "predicted_probability" not in export_resp.text
+
+    # Verify raw predicted_probability WAS persisted internally and matches exposed research_model_output
     with app.state.db.session() as session:
         db_res = session.execute(
             select(AssessmentResult).where(AssessmentResult.assessment_id == uuid.UUID(assessment_id))
         ).scalar_one()
         assert 0.0 <= db_res.predicted_probability <= 1.0
+        assert result["research_model_output"] == db_res.predicted_probability
+        assert detail_a.json()["result"]["research_model_output"] == db_res.predicted_probability
 
 
 @pytest.mark.parametrize(
@@ -330,3 +356,89 @@ def test_assessment_enforces_cohort_gates_and_rate_limit(tmp_path: Path) -> None
         blocked = client.post("/api/v1/assessments", headers=ok_headers, json={"inputs": _valid_inputs()})
         assert blocked.status_code == 429
         assert blocked.json()["error"]["code"] == "RATE_LIMITED"
+
+
+@pytest.mark.parametrize(
+    ("raw_prob", "expected_screen", "expected_f1", "expected_tier"),
+    [
+        (0.1599998765432109, False, False, "below_research_operating_points"),
+        (0.16, True, False, "research_screening_band"),
+        (0.2299991234567891, True, False, "research_screening_band"),
+        (0.23, True, True, "research_balanced_band"),
+    ],
+)
+def test_research_model_output_precision_and_threshold_boundaries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    raw_prob: float,
+    expected_screen: bool,
+    expected_f1: bool,
+    expected_tier: str,
+) -> None:
+    """Persisted exact numerical precision and >= boundary semantics survive DB/API round-trip."""
+    app = _create_test_app(tmp_path)
+
+    class _StubPipeline:
+        pass
+
+    svc = MLInferenceService(
+        readiness_state="available",
+        pipeline=_StubPipeline(),
+        artifact_sha256=EXPECTED_MODEL_JOBLIB_SHA256,
+        tau_screen=0.16,
+        tau_f1=0.23,
+    )
+
+    from app.services.ml_service import InferenceOutcome
+
+    def _stub_predict_and_explain(
+        _ordered_inputs: dict[str, int],
+        *,
+        include_local_shap: bool = True,
+    ) -> InferenceOutcome:
+        meets_screen, meets_f1, tier = classify_operating_points(
+            raw_prob,
+            tau_screen=0.16,
+            tau_f1=0.23,
+        )
+        return InferenceOutcome(
+            model_family="xgboost",
+            config_id="xgb_d5_lr0.05_unweighted",
+            experiment_id="C",
+            protocol_version="phase3_v1",
+            artifact_sha256=EXPECTED_MODEL_JOBLIB_SHA256,
+            predicted_probability=raw_prob,
+            tau_screen=0.16,
+            tau_f1=0.23,
+            meets_screening_operating_point=meets_screen,
+            meets_f1_operating_point=meets_f1,
+            result_tier=tier,
+            shap_base_value=None,
+            shap_output_scale=None,
+            shap_contributions=None,
+            shap_explanation=None,
+        )
+
+    monkeypatch.setattr(svc, "predict_and_explain", _stub_predict_and_explain)
+    app.state.ml_service = svc
+
+    with TestClient(app) as client:
+        headers = _register_user(client, email="precision.boundary@example.edu")
+        submit = client.post(
+            "/api/v1/assessments",
+            headers=headers,
+            json={"include_local_shap": False, "inputs": _valid_inputs()},
+        )
+        assert submit.status_code == 201, submit.text
+        body = submit.json()
+        res = body["result"]
+
+        assert res["research_model_output"] == raw_prob
+        assert res["meets_screening_operating_point"] is expected_screen
+        assert res["meets_f1_operating_point"] is expected_f1
+        assert res["result_tier"] == expected_tier
+
+        detail = client.get(f"/api/v1/assessments/{body['assessment_id']}", headers=headers)
+        assert detail.status_code == 200
+        assert detail.json()["result"]["research_model_output"] == raw_prob
+        assert detail.json()["result"]["result_tier"] == expected_tier

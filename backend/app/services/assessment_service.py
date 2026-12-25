@@ -136,7 +136,7 @@ def build_result_out_from_orm(
     experiment_id: str,
     shap_override: ShapExplanationOut | None = None,
 ) -> AssessmentResultOut:
-    """Serialize an AssessmentResult ORM row without exposing raw `predicted_probability`."""
+    """Serialize an AssessmentResult ORM row with exact persisted `research_model_output`."""
     tier: ResultTierLiteral = result_row.result_tier  # type: ignore[assignment]
     shap_out = shap_override if shap_override is not None else _build_shap_out_from_saved(result_row)
     return AssessmentResultOut(
@@ -145,6 +145,7 @@ def build_result_out_from_orm(
         experiment_id=experiment_id,
         protocol_version=result_row.protocol_version,
         artifact_sha256=result_row.artifact_sha256,
+        research_model_output=float(result_row.predicted_probability),
         result_tier=tier,
         result_tier_label=RESULT_TIER_LABELS[tier],
         meets_screening_operating_point=result_row.meets_screening_operating_point,

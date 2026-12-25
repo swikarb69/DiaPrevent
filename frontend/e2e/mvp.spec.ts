@@ -152,7 +152,17 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
     await expect(page).toHaveURL(/\/assessments\/[0-9a-f-]+$/);
     await expect(page.getByText(/Your model output/i).first()).toBeVisible();
     await expect(page.getByText(/Meets Research|Below Research/i).first()).toBeVisible();
-    await expect(page.getByRole("heading", { name: /Model Output & Research Threshold Comparison/i })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Actual Model Output and Research Threshold Comparison/i })
+    ).toBeVisible();
+    const initialExactOutput = (
+      await page.getByTestId("research-model-output-exact").innerText()
+    ).trim();
+    const parsedOutput = Number(initialExactOutput);
+    expect(Number.isFinite(parsedOutput) && parsedOutput >= 0 && parsedOutput <= 1).toBe(true);
+    await expect(
+      page.getByText(/model's estimated probability of the combined self-reported diabetes\/prediabetes/i)
+    ).toBeVisible();
     await expect(page.getByRole("heading", { name: /What Influenced Your Result\?/i })).toBeVisible();
     await expect(page.getByText(/Top Local Survey Feature Contributions \(SHAP\)/i)).toBeVisible();
     await expect(page.getByRole("heading", { name: /What Should You Do Next\?/i })).toBeVisible();
@@ -163,8 +173,9 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
     const bodyText = await page.locator("body").innerText();
     expect(bodyText).not.toContain("predicted_probability");
 
-    // Reload saved assessment detail page -> persists 21 decoded answers from PostgreSQL/SQLite backend
+    // Reload saved assessment detail page -> persists exact research_model_output and 21 decoded answers
     await page.reload();
+    await expect(page.getByTestId("research-model-output-exact")).toHaveText(initialExactOutput);
     await expect(page.getByRole("heading", { name: /Your Submitted Health Information/i })).toBeVisible();
     await expect(page.getByText("21 / 21 answers recorded")).toBeVisible();
     await expect(page.getByText(/Saved Survey Input Snapshot/i)).toBeVisible();

@@ -75,8 +75,14 @@ export function ResultCard({
 }: ResultCardProps) {
   const style = TIER_STYLES[result.result_tier];
   const summary = getThresholdSummaryContent(result);
+  const modelOutput = result.research_model_output;
+  const clampedPct = Math.min(100, Math.max(0, modelOutput * 100));
   const tauScreen = result.research_operating_points.tau_screen;
   const tauF1 = result.research_operating_points.tau_f1;
+  const screenPct = Math.min(100, Math.max(0, tauScreen * 100));
+  const f1Pct = Math.min(100, Math.max(0, tauF1 * 100));
+  const diffFromScreen = modelOutput - tauScreen;
+  const diffFromF1 = modelOutput - tauF1;
 
   const positiveFactors = (result.shap_explanation?.top_positive_factors ?? []).slice(0, 5);
   const negativeFactors = (result.shap_explanation?.top_negative_factors ?? []).slice(0, 5);
@@ -126,7 +132,7 @@ export function ResultCard({
         </p>
       </section>
 
-      {/* 2. Model Output & Research Threshold Comparison */}
+      {/* 2. Actual Model Output & Research Threshold Comparison */}
       <section aria-labelledby="threshold-comparison-heading" className="dp-card space-y-5 p-6">
         <div className="border-b border-slate-200/80 pb-4 dark:border-slate-800">
           <h3
@@ -134,26 +140,92 @@ export function ResultCard({
             className="flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-100"
           >
             <SlidersHorizontal className="h-5 w-5 text-brand-600 dark:text-brand-400" aria-hidden="true" />
-            Model Output &amp; Research Threshold Comparison
+            Actual Model Output and Research Threshold Comparison
           </h3>
           <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-            DiaPrevent evaluates your submitted answers against two predefined Phase 3 validation cutoffs on the model&apos;s research scale ({tauScreen} and {tauF1}) — never as a personal risk percentage.
+            This is the model&apos;s estimated probability of the combined self-reported diabetes/prediabetes classification label in its research dataset. It is not a clinical diagnosis, a validated personal risk estimate, or a prediction of future diabetes.
           </p>
         </div>
 
-        <div className="rounded-xl border border-sky-200 bg-sky-50/75 p-4 text-xs leading-relaxed text-sky-950 dark:border-sky-800/70 dark:bg-sky-950/35 dark:text-sky-100">
-          <p className="font-semibold">
-            Model Numerical Output Policy (Safety Rule U3)
-          </p>
-          <p className="mt-1">
-            The backend API intentionally omits the exact continuous numerical score and does not derive one from SHAP values, so this result is never mistaken for a clinical score or risk percentage. Your result is reported on the model&apos;s research scale by comparing it against the two frozen Phase 3 decision thresholds below — it is not your personal probability of having diabetes.
-          </p>
+        {/* Actual Numerical Output Card (0–1 scale) */}
+        <div className="dp-surface-subtle rounded-2xl border p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <div>
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                Research Model Output (0–1 Scale)
+              </span>
+              <div className="mt-1 flex flex-wrap items-baseline gap-3">
+                <span
+                  data-testid="research-model-output-primary"
+                  className="tabular-nums text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100"
+                >
+                  {modelOutput.toFixed(4)}
+                </span>
+                <span className="rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-semibold text-brand-900 dark:bg-brand-950/70 dark:text-brand-200">
+                  0–1 Research Scale
+                </span>
+              </div>
+            </div>
+            <div className="text-xs text-slate-600 dark:text-slate-300">
+              <span className="font-semibold">Exact stored output:</span>{" "}
+              <code data-testid="research-model-output-exact" className="tabular-nums font-semibold text-slate-900 dark:text-slate-100">
+                {String(modelOutput)}
+              </code>
+            </div>
+          </div>
+
+          {/* 0–1 Position Marker Meter */}
+          <div className="mt-5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+              <span>0.00</span>
+              <span className="tabular-nums">
+                Screening cutoff: <strong className="text-amber-700 dark:text-amber-300">{tauScreen}</strong> &bull; Balanced F1 cutoff:{" "}
+                <strong className="text-rose-700 dark:text-rose-300">{tauF1}</strong>
+              </span>
+              <span>1.00</span>
+            </div>
+            <div
+              role="img"
+              aria-label={`Model output ${modelOutput.toFixed(4)} on a 0 to 1 scale, compared against screening threshold ${tauScreen} and balanced F1 threshold ${tauF1}.`}
+              className="relative h-5 w-full overflow-hidden rounded-full border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800"
+            >
+              {/* Threshold shading zones */}
+              <div
+                className="absolute inset-y-0 left-0 bg-amber-300/25 dark:bg-amber-500/20"
+                style={{ left: `${screenPct}%`, width: `${Math.max(0, f1Pct - screenPct)}%` }}
+              />
+              <div
+                className="absolute inset-y-0 right-0 bg-rose-300/25 dark:bg-rose-500/20"
+                style={{ left: `${f1Pct}%` }}
+              />
+              {/* Threshold markers */}
+              <div
+                className="absolute inset-y-0 w-0.5 bg-amber-600 dark:bg-amber-400"
+                style={{ left: `${screenPct}%` }}
+                title={`Screening threshold ${tauScreen}`}
+              />
+              <div
+                className="absolute inset-y-0 w-0.5 bg-rose-600 dark:bg-rose-400"
+                style={{ left: `${f1Pct}%` }}
+                title={`F1 threshold ${tauF1}`}
+              />
+              {/* Model output indicator bar & marker */}
+              <div
+                className="absolute inset-y-0 left-0 rounded-l-full bg-brand-600/35 dark:bg-brand-400/35"
+                style={{ width: `${clampedPct}%` }}
+              />
+              <div
+                className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-brand-700 shadow dark:border-slate-950 dark:bg-brand-300"
+                style={{ left: `${clampedPct}%` }}
+              />
+            </div>
+          </div>
         </div>
 
         {/* 3-Band Visual Threshold Scale */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
-            <span>Research Decision Band Scale</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <span>Research Decision Band Comparison</span>
             <span className="tabular-nums">
               Cutoffs: &tau;_screen = {tauScreen} &bull; &tau;_F1 = {tauF1}
             </span>
@@ -242,8 +314,9 @@ export function ResultCard({
                 ? "Crossed (Meets / Exceeds Screening Band)"
                 : "Not Crossed (Below Screening Band)"}
             </p>
-            <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-              Higher-sensitivity research operating point (output &ge; {tauScreen}).
+            <p className="mt-1 tabular-nums text-xs text-slate-600 dark:text-slate-300">
+              {modelOutput.toFixed(4)} vs {tauScreen} ({diffFromScreen >= 0 ? "+" : ""}
+              {diffFromScreen.toFixed(4)}) &bull; Condition: output &ge; {tauScreen}.
             </p>
           </div>
 
@@ -259,8 +332,9 @@ export function ResultCard({
                 ? "Crossed (Meets / Exceeds F1 Band)"
                 : "Not Crossed (Below F1 Band)"}
             </p>
-            <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-              Precision/recall F1-maximizing validation cutoff (output &ge; {tauF1}).
+            <p className="mt-1 tabular-nums text-xs text-slate-600 dark:text-slate-300">
+              {modelOutput.toFixed(4)} vs {tauF1} ({diffFromF1 >= 0 ? "+" : ""}
+              {diffFromF1.toFixed(4)}) &bull; Condition: output &ge; {tauF1}.
             </p>
           </div>
         </div>

@@ -80,7 +80,7 @@
 | `GET` | `/assessments/schema` | Return exact `21`-feature ordered schema, valid bounds, and research limitations | Bearer | `200` |
 | `POST` | `/assessments` | Validate `21` features, enforce `18+` & `none` care status + consents, run `MLInferenceService` | Bearer | `201`, `403`, `422 DOMAIN_VALIDATION_ERROR`, `503 MODEL_ARTIFACT_UNAVAILABLE` |
 | `GET` | `/assessments` | Paginated user assessment history (`limit`, `offset`) | Bearer | `200` |
-| `GET` | `/assessments/{assessment_id}` | Detailed saved inputs, categorical result tier, operating-point flags, SHAP factors & limitations | Bearer | `200`, `404 NOT_FOUND` |
+| `GET` | `/assessments/{assessment_id}` | Detailed saved inputs, `research_model_output`, categorical result tier, operating-point flags, SHAP factors & limitations | Bearer | `200`, `404 NOT_FOUND` |
 
 ### Example: `POST /api/v1/assessments`
 - **Request:**
@@ -96,7 +96,7 @@
   }
   ```
 - **Response (`201 Created`):**
-  *(Per decision `U3`, default assessment responses return a qualified categorical experimental result rather than a personal diabetes-risk percentage.)*
+  *(Per updated decision `U3`, assessment create/detail responses return both the exact persisted `research_model_output` on the `0–1` dataset label scale and the qualified categorical operating-point tier, never framed as a personal risk percentage or future diabetes prediction.)*
   ```json
   {
     "assessment_id": "a71b...",
@@ -107,6 +107,7 @@
       "experiment_id": "C",
       "protocol_version": "phase3_v1",
       "artifact_sha256": "6C96570E42E0E7FF3B674BA104BC5288BF414C7C8215E4ECA4B7863A476EAAEF",
+      "research_model_output": 0.194218,
       "result_tier": "research_screening_band",
       "result_tier_label": "Meets Research Screening Operating Point",
       "meets_screening_operating_point": true,
