@@ -150,17 +150,37 @@ test.describe("DiaPrevent Real Browser MVP E2E", () => {
     // Submit real 21-item assessment to verified XGBoost Primary C backend
     await page.getByRole("button", { name: /Submit Experimental Assessment/i }).click();
     await expect(page).toHaveURL(/\/assessments\/[0-9a-f-]+$/);
+    await expect(page.getByText(/Your model output/i).first()).toBeVisible();
     await expect(page.getByText(/Meets Research|Below Research/i).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Model Output & Research Threshold Comparison/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /What Influenced Your Result\?/i })).toBeVisible();
     await expect(page.getByText(/Top Local Survey Feature Contributions \(SHAP\)/i)).toBeVisible();
-    await expect(page.getByText(/Below operating point|does not rule out prediabetes/i).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: /What Should You Do Next\?/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Scientific Limitations and Research Details/i })).toBeVisible();
+    await expect(page.getByText(/does not rule out prediabetes/i).first()).toBeVisible();
 
     // Ensure U3 compliance: never render predicted_probability in visible DOM
     const bodyText = await page.locator("body").innerText();
     expect(bodyText).not.toContain("predicted_probability");
 
-    // Reload saved assessment detail page -> persists from PostgreSQL/SQLite backend
+    // Reload saved assessment detail page -> persists 21 decoded answers from PostgreSQL/SQLite backend
     await page.reload();
+    await expect(page.getByRole("heading", { name: /Your Submitted Health Information/i })).toBeVisible();
+    await expect(page.getByText("21 / 21 answers recorded")).toBeVisible();
     await expect(page.getByText(/Saved Survey Input Snapshot/i)).toBeVisible();
+    const resultOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(resultOverflow, "Assessment detail overflow").toBe(false);
+
+    // Toggle Dark theme right on assessment result page and confirm clean dark rendering
+    await page.getByRole("radio", { name: "Dark theme" }).click();
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+    const resultDarkOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(resultDarkOverflow, "Assessment detail dark mode overflow").toBe(false);
+    await page.getByRole("radio", { name: "System theme" }).click();
 
     // Dashboard now reflects 1 completed assessment
     await nav.getByRole("link", { name: "Dashboard", exact: true }).click();

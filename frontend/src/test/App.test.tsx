@@ -1,17 +1,20 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
 import { PathwayBanner } from "../components/PathwayBanner";
 import { ResultCard } from "../components/ResultCard";
+import { SubmittedHealthSummary } from "../components/SubmittedHealthSummary";
 import { AuthProvider } from "../context/AuthContext";
 import { THEME_STORAGE_KEY, ThemeProvider } from "../context/ThemeContext";
+import { AssessmentDetailPage } from "../pages/AssessmentDetailPage";
 import { AssessmentWizardPage } from "../pages/AssessmentWizardPage";
 import { CoachPage } from "../pages/CoachPage";
 import { DashboardPage } from "../pages/DashboardPage";
 import { SettingsPage } from "../pages/SettingsPage";
 import type { AssessmentResult } from "../types/api";
+import { BRFSS_21_FEATURES, getThresholdSummaryContent } from "../utils/brfssMetadata";
 
 describe("DiaPrevent Frontend MVP", () => {
   beforeEach(() => {
@@ -970,5 +973,337 @@ describe("DiaPrevent Theme System", () => {
     } finally {
       window.matchMedia = originalMatchMedia;
     }
+  });
+});
+
+function buildSampleResult(overrides: Partial<AssessmentResult> = {}): AssessmentResult {
+  return {
+    model_family: "xgboost",
+    config_id: "xgb_d5_lr0.05_unweighted",
+    experiment_id: "C",
+    protocol_version: "phase3_v1",
+    artifact_sha256: "6C96570E42E0E7FF3B674BA104BC5288BF414C7C8215E4ECA4B7863A476EAAEF",
+    result_tier: "below_research_operating_points",
+    result_tier_label: "Below Research Screening Operating Point",
+    meets_screening_operating_point: false,
+    meets_f1_operating_point: false,
+    research_operating_points: {
+      tau_screen: 0.16,
+      tau_f1: 0.23,
+      classification_note: "Research operating points only.",
+    },
+    combined_class_explanation: "Positive labels combine prediabetes and diabetes.",
+    non_reassurance_notice:
+      "Even a result below research operating points does not rule out prediabetes or diabetes.",
+    calibration_and_uncertainty_note:
+      "Cross-sectional BRFSS 2014 (~32.4% PPV at tau_screen=0.16 and ~38.0% PPV at tau_f1=0.23).",
+    shap_explanation: {
+      output_scale: "log_odds_raw",
+      base_value: -2.6948,
+      top_positive_factors: [
+        { feature: "HighBP", domain_group: "H", shap_value: 0.4215 },
+        { feature: "BMI", domain_group: "H", shap_value: 0.31 },
+        { feature: "GenHlth", domain_group: "H", shap_value: 0.22 },
+        { feature: "HighChol", domain_group: "H", shap_value: 0.11 },
+        { feature: "Smoker", domain_group: "L", shap_value: 0.05 },
+        { feature: "DiffWalk", domain_group: "H", shap_value: 0.01 },
+      ],
+      top_negative_factors: [
+        { feature: "Age", domain_group: "D", shap_value: -0.355 },
+        { feature: "PhysActivity", domain_group: "L", shap_value: -0.18 },
+        { feature: "Income", domain_group: "D", shap_value: -0.09 },
+        { feature: "Fruits", domain_group: "L", shap_value: -0.04 },
+        { feature: "Education", domain_group: "D", shap_value: -0.02 },
+        { feature: "Veggies", domain_group: "L", shap_value: -0.01 },
+      ],
+      caveat: "Statistical weights only, not causation.",
+    },
+    disclaimer: "Experimental research output only — not a personal diabetes-risk score.",
+    ...overrides,
+  };
+}
+
+const COMPLETE_21_INPUTS: Record<string, number> = {
+  Smoker: 0,
+  PhysActivity: 1,
+  Fruits: 1,
+  Veggies: 1,
+  HvyAlcoholConsump: 0,
+  HighBP: 1,
+  HighChol: 0,
+  CholCheck: 1,
+  Stroke: 0,
+  HeartDiseaseorAttack: 0,
+  GenHlth: 3,
+  MentHlth: 2,
+  PhysHlth: 0,
+  DiffWalk: 0,
+  AnyHealthcare: 1,
+  NoDocbcCost: 0,
+  BMI: 28,
+  Age: 7,
+  Sex: 0,
+  Education: 5,
+  Income: 6,
+};
+
+describe("DiaPrevent Assessment Result Interpretation", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    document.documentElement.classList.remove("dark");
+    delete document.documentElement.dataset.theme;
+    delete document.documentElement.dataset.themePreference;
+    document.documentElement.style.colorScheme = "";
+    vi.restoreAllMocks();
+  });
+
+  it("renders all three threshold categories accurately with exact boundary semantics and U3 safety", () => {
+    const { rerender, container } = render(<ResultCard result={buildSampleResult()} />);
+
+    expect(
+      screen.getByText("Your model output is below both research thresholds.")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/output below both predefined research decision thresholds/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Model Numerical Output Policy \(Safety Rule U3\)/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/it is not your personal probability of having diabetes/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Not Crossed \(Below Screening Band\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Not Crossed \(Below F1 Band\)/i)).toBeInTheDocument();
+    expect(container.textContent).not.toContain("predicted_probability");
+    expect(container.textContent).not.toMatch(/You have diabetes|You are diabetic|diabetes-free/i);
+
+    // Boundary Case B: screening crossed (>= 0.16), F1 below (< 0.23)
+    rerender(
+      <ResultCard
+        result={buildSampleResult({
+          result_tier: "research_screening_band",
+          result_tier_label: "Meets Research Screening Operating Point",
+          meets_screening_operating_point: true,
+          meets_f1_operating_point: false,
+        })}
+      />
+    );
+    expect(
+      screen.getByText("Your model output crossed the screening research threshold.")
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Crossed \(Meets \/ Exceeds Screening Band\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Not Crossed \(Below F1 Band\)/i)).toBeInTheDocument();
+
+    // Boundary Case C: both crossed (>= 0.23)
+    rerender(
+      <ResultCard
+        result={buildSampleResult({
+          result_tier: "research_balanced_band",
+          result_tier_label: "Meets Research Screening & Balanced Operating Points",
+          meets_screening_operating_point: true,
+          meets_f1_operating_point: true,
+        })}
+      />
+    );
+    expect(screen.getByText("Your model output is above both research thresholds.")).toBeInTheDocument();
+    expect(screen.getByText(/Crossed \(Meets \/ Exceeds Screening Band\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Crossed \(Meets \/ Exceeds F1 Band\)/i)).toBeInTheDocument();
+
+    // Direct helper boundary verification matching backend >= threshold booleans
+    expect(
+      getThresholdSummaryContent(
+        buildSampleResult({
+          result_tier: "research_screening_band",
+          meets_screening_operating_point: true,
+          meets_f1_operating_point: false,
+        })
+      ).tierKey
+    ).toBe("screening_only");
+    expect(
+      getThresholdSummaryContent(
+        buildSampleResult({
+          result_tier: "research_balanced_band",
+          meets_screening_operating_point: true,
+          meets_f1_operating_point: true,
+        })
+      ).tierKey
+    ).toBe("above_both");
+  });
+
+  it("displays top 5 positive and negative SHAP factors in exact order with human-readable labels", () => {
+    render(<ResultCard result={buildSampleResult()} />);
+
+    expect(screen.getByRole("heading", { name: /What Influenced Your Result\?/i })).toBeInTheDocument();
+    expect(
+      screen.getByText(/describe statistical associations, not medical causes/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Baseline expected log-odds: -2\.6948/i)).toBeInTheDocument();
+
+    // Top 5 positive shown in order; 6th item (DiffWalk) truncated to top 5
+    expect(screen.getByText("History of High Blood Pressure")).toBeInTheDocument();
+    expect(screen.getByText("+0.4215")).toBeInTheDocument();
+    expect(
+      screen.getByText(/History of High Blood Pressure pushed the model output upward relative to its baseline/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Difficulty Walking or Climbing Stairs/)).not.toBeInTheDocument();
+
+    // Top 5 negative shown in order; 6th item (Veggies) truncated to top 5
+    expect(screen.getByText("Adult Age Bracket (18+)")).toBeInTheDocument();
+    expect(screen.getByText("-0.3550")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Adult Age Bracket \(18\+\) pushed the model output downward relative to its baseline/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Daily Vegetable Consumption/)).not.toBeInTheDocument();
+  });
+
+  it("renders all 21 decoded BRFSS features grouped cleanly and flags missing inputs explicitly", () => {
+    const { rerender } = render(<SubmittedHealthSummary inputs={COMPLETE_21_INPUTS} />);
+
+    expect(screen.getByText("21 / 21 answers recorded")).toBeInTheDocument();
+    expect(screen.getByText(/Health & Healthcare Access Indicators \(12\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Lifestyle Indicators \(5\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Demographic Indicators \(4\)/i)).toBeInTheDocument();
+
+    for (const feature of BRFSS_21_FEATURES) {
+      expect(screen.getByRole("heading", { level: 5, name: feature.label })).toBeInTheDocument();
+      expect(screen.getByText(feature.description)).toBeInTheDocument();
+    }
+
+    expect(screen.getByText("28 kg/m² (whole unit)")).toBeInTheDocument();
+    expect(screen.getByText("Good")).toBeInTheDocument();
+    expect(screen.getByText("50-54")).toBeInTheDocument();
+    expect(screen.getByText("Female")).toBeInTheDocument();
+    expect(screen.getByText("$35,000 to <$50,000")).toBeInTheDocument();
+
+    // Missing input handling: omit BMI, GenHlth, and Smoker
+    const partialInputs = { ...COMPLETE_21_INPUTS };
+    delete partialInputs.BMI;
+    delete partialInputs.GenHlth;
+    delete partialInputs.Smoker;
+
+    rerender(<SubmittedHealthSummary inputs={partialInputs} />);
+    expect(screen.getByText("18 / 21 answers recorded")).toBeInTheDocument();
+    expect(
+      screen.getByText(/3 of the 21 expected survey fields are missing or unrecorded/i)
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("Missing / not recorded")).toHaveLength(3);
+  });
+
+  it("preserves AssessmentDetailPage history loading, practical next steps, and dark theme styling", async () => {
+    window.localStorage.setItem(THEME_STORAGE_KEY, "dark");
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/refresh")) {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: "user-detail",
+              email: "detail@example.edu",
+              is_adult: true,
+              diabetes_care_status: "none",
+              pathway: "adult_assessment",
+            },
+            access_token: "tok-detail",
+            token_type: "bearer",
+            expires_in_sec: 900,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/profile")) {
+        return new Response(
+          JSON.stringify({
+            user_id: "user-detail",
+            email: "detail@example.edu",
+            display_name: "Detail Tester",
+            is_adult: true,
+            diabetes_care_status: "none",
+            pathway: "adult_assessment",
+            preferred_units: "metric",
+            age_bracket_default: 7,
+            sex_default: 0,
+            onboarding_complete: true,
+            consents: {
+              privacy_policy: {
+                consent_type: "privacy_policy",
+                policy_version: "2026.1",
+                accepted: true,
+                recorded_at: "2026-12-17T00:00:00Z",
+              },
+              research_ml_disclaimer: {
+                consent_type: "research_ml_disclaimer",
+                policy_version: "2026.1",
+                accepted: true,
+                recorded_at: "2026-12-17T00:00:00Z",
+              },
+              ai_coach_disclaimer: null,
+            },
+            eligibility: {
+              pathway: "adult_assessment",
+              eligible_for_research_ml: true,
+              eligible_for_ai_coach: false,
+              block_reason_code: null,
+              block_message: null,
+              missing_consents: [],
+              pathway_guidance: "Eligible",
+            },
+            created_at: "2026-12-17T00:00:00Z",
+            updated_at: "2026-12-17T00:00:00Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/assessments/assess-123")) {
+        return new Response(
+          JSON.stringify({
+            assessment_id: "assess-123",
+            created_at: "2026-12-20T12:00:00Z",
+            experiment_id: "C",
+            height_cm: 170,
+            weight_kg: 81,
+            bmi_used: 28,
+            age_bracket: 7,
+            gen_hlth: 3,
+            inputs: COMPLETE_21_INPUTS,
+            result: buildSampleResult({
+              result_tier: "research_screening_band",
+              result_tier_label: "Meets Research Screening Operating Point",
+              meets_screening_operating_point: true,
+              meets_f1_operating_point: false,
+            }),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("{}", { status: 200 });
+    });
+
+    render(
+      <ThemeProvider>
+        <MemoryRouter initialEntries={["/assessments/assess-123"]}>
+          <AuthProvider>
+            <Routes>
+              <Route path="/assessments/:assessmentId" element={<AssessmentDetailPage />} />
+            </Routes>
+          </AuthProvider>
+        </MemoryRouter>
+      </ThemeProvider>
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Your model output crossed the screening research threshold.")
+      ).toBeInTheDocument();
+    });
+
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(screen.getByRole("heading", { name: /Model Output & Research Threshold Comparison/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /What Influenced Your Result\?/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Your Submitted Health Information/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /What Should You Do Next\?/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Scientific Limitations and Research Details/i })).toBeInTheDocument();
+    expect(screen.getByText(/Maintain regular physical activity/i)).toBeInTheDocument();
+    expect(screen.getByText(/Non-Reassurance Notice/i)).toBeInTheDocument();
+    expect(screen.getByText(/Saved Survey Input Snapshot/i)).toBeInTheDocument();
   });
 });
